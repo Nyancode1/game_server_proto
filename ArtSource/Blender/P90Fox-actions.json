@@ -1,0 +1,104 @@
+[
+  {
+    "name": "Idle",
+    "start": 1,
+    "end": 61,
+    "loop": true
+  },
+  {
+    "name": "RunForward",
+    "start": 1,
+    "end": 23,
+    "loop": true
+  },
+  {
+    "name": "WalkBackward",
+    "start": 1,
+    "end": 29,
+    "loop": true
+  },
+  {
+    "name": "StrafeLeft",
+    "start": 1,
+    "end": 29,
+    "loop": true
+  },
+  {
+    "name": "StrafeRight",
+    "start": 1,
+    "end": 29,
+    "loop": true
+  },
+  {
+    "name": "TurnLeft",
+    "start": 1,
+    "end": 25,
+    "loop": true
+  },
+  {
+    "name": "TurnRight",
+    "start": 1,
+    "end": 25,
+    "loop": true
+  },
+  {
+    "name": "RollForward",
+    "start": 1,
+    "end": 16,
+    "loop": false
+  },
+  {
+    "name": "RollBackward",
+    "start": 1,
+    "end": 16,
+    "loop": false
+  },
+  {
+    "name": "RollLeft",
+    "start": 1,
+    "end": 16,
+    "loop": false
+  },
+  {
+    "name": "RollRight",
+    "start": 1,
+    "end": 16,
+    "loop": false
+  },
+  {
+    "name": "Hold",
+    "start": 1,
+    "end": 31,
+    "loop": true
+  },
+  {
+    "name": "Charge",
+    "start": 1,
+    "end": 34,
+    "loop": false
+  },
+  {
+    "name": "Throw",
+    "start": 1,
+    "end": 15,
+    "loop": false
+  },
+  {
+    "name": "Feint",
+    "start": 1,
+    "end": 16,
+    "loop": false
+  },
+  {
+    "name": "Catch",
+    "start": 1,
+    "end": 31,
+    "loop": true
+  },
+  {
+    "name": "Airborne",
+    "start": 1,
+    "end": 31,
+    "loop": true
+  }
+]

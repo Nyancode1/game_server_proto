@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Idle",
+    "start": 1,
+    "end": 61,
+    "loop": true
+  },
+  {
+    "name": "Run",
+    "start": 1,
+    "end": 21,
+    "loop": true
+  },
+  {
+    "name": "Throw",
+    "start": 1,
+    "end": 15,
+    "loop": false
+  },
+  {
+    "name": "Roll",
+    "start": 1,
+    "end": 13,
+    "loop": false
+  }
+]

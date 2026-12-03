@@ -1,0 +1,76 @@
+# ---- Unity 생성 폴더 ----
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/ProfilerCaptures/
+
+# Asset Store tools
+/[Aa]ssets/AssetStoreTools*
+
+# Unity 자동 생성 IDE 파일
+*.csproj
+!Server/*.csproj
+*.unityproj
+*.sln
+*.slnx
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+.vs/
+.idea/
+.consulo/
+
+# Unity 크래시/빌드 산출물
+sysinfo.txt
+crashlytics-build.properties
+*.apk
+*.aab
+*.unitypackage
+*.app
+*.exe
+*.zip
+*_BurstDebugInformation_DoNotShip/
+*_BackUpThisFolder_ButDontShipItWithYourGame/
+
+# Gradle/Addressables
+.gradle/
+/[Aa]ssets/[Ss]treamingAssets/aa.meta
+/[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# ---- .NET 서버 ----
+Server/bin/
+Server/obj/
+Server/publish/
+
+# ---- 로컬 도구 설정 (개인 경로 포함) ----
+.codex/
+
+# ---- Blender 백업 ----
+*.blend1
+*.blend2
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ---- 비밀 정보 ----
+.env
+.env.*
+*.pem
+*.key
+*.pfx

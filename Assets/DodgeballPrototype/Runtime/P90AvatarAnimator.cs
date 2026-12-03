@@ -1,0 +1,104 @@
+﻿using UnityEngine;
+
+namespace DodgeballPrototype
+{
+    [DefaultExecutionOrder(100)]
+    public sealed class P90AvatarAnimator : MonoBehaviour
+    {
+        public Transform Grip {get;private set;}
+        public Animator Animator {get;private set;}
+        public float PelvisYaw {get;private set;}
+        public float UpperTwist {get;private set;}
+        public bool IsRolling {get;private set;}
+        Transform spine,chest;Vector3 previous;
+        bool initialized,turning;string baseState="",upperState="";
+        int lastThrow,lastDash,lastCatch,lastCatchSuccess,lastFeint;
+        float aimYaw,aimPitch,upperWeight,rollYaw,rollElapsed,throwElapsed=10,catchElapsed=10;
+        const float CatchMotionSeconds=.57f;
+        void Awake()
+        {
+            Animator=GetComponent<Animator>();Animator.applyRootMotion=false;Animator.cullingMode=AnimatorCullingMode.AlwaysAnimate;
+            foreach(var bone in GetComponentsInChildren<Transform>())
+            {if(bone.name=="BallGrip")Grip=bone;if(bone.name=="Spine")spine=bone;if(bone.name=="Chest")chest=bone;}
+        }
+        public void Present(PlayerState player,BallState ball,Vector3 position,Quaternion facing,float dt,Color team)
+        {
+            aimYaw=facing.eulerAngles.y;
+            Vector3 velocity=initialized&&dt>.001f?(position-previous)/dt:Vector3.zero;
+            previous=position;velocity.y=0;velocity=Vector3.ClampMagnitude(velocity,GameSimulation.DodgeSpeed);
+            float speed=velocity.magnitude;
+            if(!initialized)
+            {
+                PelvisYaw=aimYaw;lastThrow=player.throwCount;lastFeint=player.feintCount;
+                lastCatch=player.catchCount;lastCatchSuccess=player.catchSuccessCount;lastDash=player.dashCount-1;
+                throwElapsed=player.throwLeft>0||player.fakeLeft>0?GameSimulation.ThrowSeconds-Mathf.Max(player.throwLeft,player.fakeLeft):10;
+                catchElapsed=player.catchLeft>0?GameSimulation.CatchSeconds-player.catchLeft:10;
+                initialized=true;
+            }
+            rollElapsed+=dt;throwElapsed+=dt;catchElapsed+=dt;
+            if(player.dashLeft>0&&lastDash!=player.dashCount)
+            {
+                Vector3 dash=ArenaView.ToUnity(player.dashDirection);if(dash.sqrMagnitude<.1f)dash=facing*Vector3.forward;
+                rollYaw=Mathf.Atan2(dash.x,dash.z)*Mathf.Rad2Deg;
+                rollElapsed=GameSimulation.DodgeSeconds-player.dashLeft;lastDash=player.dashCount;
+            }
+            IsRolling=rollElapsed<GameSimulation.DodgeSeconds&&player.dashLeft>0;
+            if(IsRolling)
+            {
+                PelvisYaw=rollYaw;UpperTwist=0;turning=false;
+                Animator.SetFloat("RollTime",Mathf.Clamp01(rollElapsed/GameSimulation.DodgeSeconds));
+                if(baseState!="Roll"){Animator.CrossFadeInFixedTime("Roll",.025f,0);baseState="Roll";}
+            }
+            else
+            {
+                bool backwards=false;
+                if(speed>.25f)
+                {
+                    float movementYaw=Mathf.Atan2(velocity.x,velocity.z)*Mathf.Rad2Deg;
+                    float relative=Mathf.DeltaAngle(aimYaw,movementYaw);
+                    backwards=Mathf.Abs(relative)>105;
+                    if(backwards)relative=Mathf.DeltaAngle(0,relative-Mathf.Sign(relative)*180);
+                    PelvisYaw=Mathf.MoveTowardsAngle(PelvisYaw,aimYaw+Mathf.Clamp(relative*.8f,-70,70),480*dt);turning=false;
+                }
+                else
+                {
+                    if(Mathf.Abs(Mathf.DeltaAngle(PelvisYaw,aimYaw))>55)turning=true;
+                    if(turning){PelvisYaw=Mathf.MoveTowardsAngle(PelvisYaw,aimYaw,250*dt);if(Mathf.Abs(Mathf.DeltaAngle(PelvisYaw,aimYaw))<3)turning=false;}
+                }
+                Animator.SetFloat("Speed",player.grounded?Mathf.Clamp01(speed/2.5f):.1f,.06f,dt);
+                Animator.SetFloat("Backwards",backwards?1:0,.08f,dt);
+                Animator.SetFloat("CycleSpeed",Mathf.Lerp(1,1.4f,Mathf.Clamp01(speed/8)));
+                if(baseState!="Locomotion"){Animator.CrossFadeInFixedTime("Locomotion",.055f,0);baseState="Locomotion";}
+                UpperTwist=Mathf.Clamp(Mathf.DeltaAngle(PelvisYaw,aimYaw),-80,80);
+            }
+            transform.rotation=Quaternion.Euler(0,PelvisYaw,0);
+            bool holding=ball.mode=="held"&&ball.owner==player.id;
+            bool newThrow=lastThrow!=player.throwCount||lastFeint!=player.feintCount;
+            if(newThrow)throwElapsed=Mathf.Max(0,GameSimulation.ThrowSeconds-Mathf.Max(player.throwLeft,player.fakeLeft));
+            if(lastCatch!=player.catchCount)catchElapsed=Mathf.Max(0,GameSimulation.CatchSeconds-player.catchLeft);
+            if(lastCatchSuccess!=player.catchSuccessCount)catchElapsed=CatchMotionSeconds*.50f;
+            lastThrow=player.throwCount;lastFeint=player.feintCount;lastCatch=player.catchCount;lastCatchSuccess=player.catchSuccessCount;
+            bool releasing=throwElapsed<GameSimulation.ThrowSeconds,catching=catchElapsed<CatchMotionSeconds;
+            // Feint deliberately uses the exact throw clip and timing; only the server retains the ball.
+            string upper=releasing?"Throw":catching?"Catch":holding?(player.charging?"Charge":"Hold"):"Empty";
+            float phase=releasing?throwElapsed/GameSimulation.ThrowSeconds:catching?catchElapsed/CatchMotionSeconds:player.charge;
+            Animator.SetFloat("UpperTime",Mathf.Clamp01(phase));
+            if(upper!=upperState||newThrow)
+            {Animator.CrossFadeInFixedTime(upper,releasing?.025f:.07f,1);upperState=upper;}
+            upperWeight=IsRolling?0:Mathf.MoveTowards(upperWeight,upper=="Empty"?0:1,dt*18);
+            Animator.SetLayerWeight(1,upperWeight);
+            // During a roll, only the arms reach out. Hips, spine and head retain the full somersault.
+            Animator.SetFloat("CatchTime",Mathf.Clamp01(catchElapsed/CatchMotionSeconds));
+            Animator.SetLayerWeight(2,Mathf.MoveTowards(Animator.GetLayerWeight(2),IsRolling&&catching?1:0,dt*22));
+            aimPitch=Mathf.Lerp(aimPitch,player.pitch*(holding||releasing?.75f:.25f),1-Mathf.Exp(-14*dt));
+        }
+        public void ApplyAimPose()
+        {
+            if(IsRolling)return;
+            if(spine)spine.rotation=Quaternion.AngleAxis(UpperTwist*.45f,Vector3.up)*spine.rotation;
+            if(chest)chest.rotation=Quaternion.AngleAxis(UpperTwist*.55f,Vector3.up)*chest.rotation;
+            if(spine)spine.rotation=Quaternion.AngleAxis(aimPitch,Quaternion.Euler(0,aimYaw,0)*Vector3.right)*spine.rotation;
+        }
+        void LateUpdate(){ApplyAimPose();}
+    }
+}

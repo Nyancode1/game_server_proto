@@ -1,0 +1,122 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DodgeballPrototype
+{
+    [Serializable]
+    public struct V3
+    {
+        public float x, y, z;
+        public V3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
+        public float Length { get { return (float)Math.Sqrt(x * x + y * y + z * z); } }
+        public V3 Normalized { get { float n = Length; return n > .0001f ? this / n : new V3(); } }
+        public static V3 operator +(V3 a, V3 b) { return new V3(a.x + b.x, a.y + b.y, a.z + b.z); }
+        public static V3 operator -(V3 a, V3 b) { return new V3(a.x - b.x, a.y - b.y, a.z - b.z); }
+        public static V3 operator *(V3 a, float n) { return new V3(a.x * n, a.y * n, a.z * n); }
+        public static V3 operator /(V3 a, float n) { return a * (1f / n); }
+        public static float Dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+        public static V3 Cross(V3 a, V3 b) { return new V3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x); }
+        public static V3 Lerp(V3 a, V3 b, float t) { return a + (b - a) * Clamp(t, 0, 1); }
+        public static float Clamp(float n, float lo, float hi) { return Math.Max(lo, Math.Min(hi, n)); }
+        public static bool Finite(float n) { return !float.IsNaN(n) && !float.IsInfinity(n); }
+        public static V3 Forward(float yaw, float pitch = 0)
+        {
+            float a = yaw * (float)Math.PI / 180f, b = pitch * (float)Math.PI / 180f;
+            return new V3((float)(Math.Sin(a)*Math.Cos(b)), -(float)Math.Sin(b), (float)(Math.Cos(a)*Math.Cos(b)));
+        }
+    }
+
+    [Serializable]
+    public class InputCommand
+    {
+        public int sequence;
+        public float moveX, moveZ, yaw, pitch, aspect = 1.7778f;
+        public V3 cameraPosition;
+        public double clientTime;
+        public bool jump, dash, catchBall, charge, throwBall, fake;
+    }
+
+    [Serializable]
+    public class PlayerState
+    {
+        public int id, hp = 2, wins, ack, throwCount, dashCount, catchCount, catchSuccessCount, feintCount;
+        public string name = "PLAYER";
+        public V3 position, dashDirection;
+        public float yaw, pitch, verticalSpeed, dashLeft, dashCooldown, catchLeft, catchCooldown;
+        public float stunLeft, charge, bonusLeft, fakeLeft, invulnerableLeft, throwLeft;
+        public bool grounded = true, charging, catchArmed;
+        public double echoedTime;
+    }
+
+    [Serializable]
+    public class BallState
+    {
+        // ground, held, flying, falling, respawning
+        public string mode = "ground";
+        public int owner, thrower, target;
+        public V3 position, velocity, curveStart, curveForward;
+        public float holdLeft, flightTime, pickupDelay, respawnLeft, power, curveProgress;
+        public bool bomb, curveInitialized;
+    }
+
+    [Serializable]
+    public class WorldState
+    {
+        public int tick, round = 1, eventId, explosionId, explosionOwner;
+        public V3 explosionPosition;
+        public float explosionTime;
+        public float time, roundTime, phaseLeft;
+        // waiting, countdown, playing, roundOver, matchOver
+        public string phase = "waiting", notice = "WAITING FOR TWO PLAYERS";
+        public PlayerState[] players = new PlayerState[0];
+        public BallState ball = new BallState();
+    }
+
+    [Serializable]
+    public class Packet
+    {
+        public string type, name, error;
+        public int protocol = 1, localId;
+        public InputCommand input;
+        public WorldState world;
+    }
+
+    // A TCP Read is not a message. Both ends use a 4-byte little-endian length prefix.
+    public static class WireProtocol
+    {
+        public const int MaxFrame = 65536;
+        public static byte[] Frame(string json)
+        {
+            byte[] body = System.Text.Encoding.UTF8.GetBytes(json);
+            if (body.Length < 1 || body.Length > MaxFrame) throw new IOException("Invalid message length");
+            byte[] frame = new byte[body.Length + 4];
+            int n = body.Length;
+            for (int i = 0; i < 4; i++) frame[i] = (byte)(n >> (i * 8));
+            Buffer.BlockCopy(body, 0, frame, 4, body.Length);
+            return frame;
+        }
+        public static async Task<string> ReadAsync(Stream stream, CancellationToken cancellation)
+        {
+            byte[] header = new byte[4];
+            if (!await ReadExactly(stream, header, cancellation).ConfigureAwait(false)) return null;
+            int n = header[0] | header[1] << 8 | header[2] << 16 | header[3] << 24;
+            if (n <= 0 || n > MaxFrame) throw new IOException("Invalid frame length");
+            byte[] body = new byte[n];
+            if (!await ReadExactly(stream, body, cancellation).ConfigureAwait(false)) throw new EndOfStreamException();
+            return System.Text.Encoding.UTF8.GetString(body);
+        }
+        static async Task<bool> ReadExactly(Stream stream, byte[] bytes, CancellationToken cancellation)
+        {
+            int count = 0;
+            while (count < bytes.Length)
+            {
+                int n = await stream.ReadAsync(bytes, count, bytes.Length - count, cancellation).ConfigureAwait(false);
+                if (n == 0) return false;
+                count += n;
+            }
+            return true;
+        }
+    }
+}
