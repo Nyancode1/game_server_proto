@@ -74,6 +74,8 @@ namespace DodgeballPrototype
         public bool bomb, curveInitialized;
         // Rally heat the ball was thrown with (0-3): faster and sharper the longer a rally lasts.
         public int heat;
+        // Bounces since the ball last flew: the floor gives at most one extra bounce after an impact.
+        public int bounces;
     }
 
     [Serializable]
@@ -89,6 +91,9 @@ namespace DodgeballPrototype
         public bool fieldStole;
         // Rally: throws that alternate between the two players. Reset by any damage or a new round.
         public int rally, rallyThrower;
+        // Ball bounce event (walls, floor, players): clients play the thud once per id.
+        public int bounceId;
+        public float bounceSpeed;
         public float time, roundTime, phaseLeft;
         // waiting, countdown, playing, roundOver, matchOver
         public string phase = "waiting", notice = "WAITING FOR TWO PLAYERS";

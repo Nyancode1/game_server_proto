@@ -34,6 +34,8 @@ namespace DodgeballPrototype
         public const float CatchRecoverySeconds = .35f, CatchCooldownSeconds = .85f;
         public const float ThrowSeconds = .45f;
         public const float FreeBallGravity = 14f, FreeBallDrag = .55f;
+        // Impact bounce: the ball keeps this much of its speed off a wall (or the floor) and off a player it hits.
+        public const float WallBounce = .42f, PlayerBounce = .3f, FloorBounce = .38f, MinFloorBounceSpeed = 3.5f;
         public readonly WorldState State = new WorldState();
         readonly Dictionary<int, InputCommand> inputs = new Dictionary<int, InputCommand>();
         readonly Dictionary<int, float> lastInput = new Dictionary<int, float>();
@@ -318,12 +320,23 @@ namespace DodgeballPrototype
                 if(slide.Length>.00001f)
                 {
                     V3 lift=new V3(0,.03f,0);
-                    if(ArenaMap.HitWall(b.position+lift,b.position+slide+lift,ArenaMap.BallRadius,out float side))
-                    {slide=slide*Math.Max(0,side-.02f);b.velocity.x=b.velocity.z=0;}
+                    if(ArenaMap.HitWall(b.position+lift,b.position+slide+lift,ArenaMap.BallRadius,out float side,out V3 sideNormal))
+                    {
+                        slide=slide*Math.Max(0,side-.02f);
+                        // A fast loose ball glances off a wall once more; a slow one just stops against it.
+                        V3 flat=new V3(b.velocity.x,0,b.velocity.z);sideNormal.y=0;
+                        if(flat.Length>3&&sideNormal.Length>.5f){flat=Reflect(flat,sideNormal.Normalized)*WallBounce;b.velocity.x=flat.x;b.velocity.z=flat.z;Bounce(flat.Length);}
+                        else b.velocity.x=b.velocity.z=0;
+                    }
                 }
                 V3 next=b.position+slide+new V3(0,b.velocity.y*dt,0);
                 float floor=ArenaMap.BallFloor(next.x,next.z,b.position.y,out bool restable,out ArenaBox top);
-                if(next.y<=floor)
+                if(next.y<=floor&&b.bounces<2&&-b.velocity.y>MinFloorBounceSpeed)
+                {
+                    // One small hop off the floor after an impact, then it settles.
+                    next.y=floor;Bounce(-b.velocity.y);b.velocity.y=-b.velocity.y*FloorBounce;b.velocity.x*=.7f;b.velocity.z*=.7f;b.bounces=2;
+                }
+                else if(next.y<=floor)
                 {
                     next.y=floor;
                     // A wall top is unreachable for players: roll the ball off instead of letting it rest there.
@@ -369,7 +382,8 @@ namespace DodgeballPrototype
                 destination=b.position+relative*travel+terminal*dt;
                 b.velocity=relative*decay+terminal;
             }
-            bool wall=ArenaMap.HitWall(b.position,destination,ArenaMap.BallRadius,out float wallTime);
+            bool wall=ArenaMap.HitWall(b.position,destination,ArenaMap.BallRadius,out float wallTime,out V3 wallNormal);
+            V3 incoming=destination-b.position;incoming=incoming.Length>.00001f?incoming.Normalized*Math.Max(b.velocity.Length,4):b.velocity;
             PlayerState hitPlayer=null;float contact=wall?wallTime:2;
             foreach(var p in State.players)
             {
@@ -382,11 +396,22 @@ namespace DodgeballPrototype
             {
                 b.position=V3.Lerp(b.position,destination,contact);
                 if(hitPlayer.catchLeft>0&&hitPlayer.catchArmed&&CanCatch(hitPlayer,b)) GiveBall(hitPlayer,true);
-                else {Damage(hitPlayer,"HIT");DropBall();}
+                else
+                {
+                    Damage(hitPlayer,"HIT");
+                    // Pop back off the body: away from the chest, with a little lift.
+                    V3 away=b.position-(hitPlayer.position+new V3(0,1.05f,0));away.y*=.3f;
+                    away=away.Length>.01f?away.Normalized:incoming.Normalized*-1;
+                    V3 rebound=Reflect(incoming,away);if(V3.Dot(rebound,away)<0)rebound=away*rebound.Length;
+                    DropBall(rebound*PlayerBounce+new V3(0,2.5f,0));
+                }
             }
             else if(wall)
             {
-                b.position=V3.Lerp(b.position,destination,Math.Max(0,wallTime-.035f));DropBall();Say("WALL BLOCK / BALL IS LOOSE");
+                b.position=V3.Lerp(b.position,destination,Math.Max(0,wallTime-.035f));
+                V3 rebound=Reflect(incoming,wallNormal)*WallBounce;
+                DropBall(rebound+new V3(0,1f,0));
+                if(wallNormal.y<.7f)Say("WALL BLOCK / BALL IS LOOSE");
             }
             else {b.position=destination;if(b.flightTime>5||b.position.y>18||Math.Abs(b.position.x)>ArenaMap.HalfSize+1||Math.Abs(b.position.z)>ArenaMap.HalfSize+1)DropBall();}
         }
@@ -448,9 +473,14 @@ namespace DodgeballPrototype
             if(caught){State.rally++;p.catchSuccessCount++;p.bonusLeft=1;p.catchCooldown=.25f;Say(p.name+" / PERFECT CATCH! COUNTER NOW");}
             else Say(p.name+" HAS THE BALL / "+HoldSeconds+" SECONDS");
         }
-        void DropBall()
+        static V3 Reflect(V3 v,V3 n){return v-n*(2*V3.Dot(v,n));}
+        void Bounce(float speed){State.bounceId++;State.bounceSpeed=speed;}
+        void DropBall(){DropBall(new V3(0,1.3f,0));}
+        // The ball becomes loose with this velocity. An impact speed above a walking pace counts as one bounce.
+        void DropBall(V3 velocity)
         {
-            var b=State.ball;b.mode="falling";b.owner=0;b.target=0;b.velocity=new V3(0,1.3f,0);b.pickupDelay=.5f;
+            var b=State.ball;b.mode="falling";b.owner=0;b.target=0;b.velocity=velocity;b.pickupDelay=.5f;
+            b.bounces=velocity.Length>3?1:0;if(b.bounces>0)Bounce(velocity.Length);
             foreach(var p in State.players){p.charging=false;p.charge=0;}
         }
         void ExplodeHeldBall(PlayerState holder)

@@ -12,7 +12,7 @@ namespace DodgeballPrototype
         DodgeballGame game;AudioSource music;readonly AudioSource[] voices=new AudioSource[10];int nextVoice;
         readonly Dictionary<string,AudioClip> clips=new Dictionary<string,AudioClip>();
         readonly Dictionary<int,PlayerState> last=new Dictionary<int,PlayerState>();
-        int lastField=-1,lastExplosion=-1,lastCountdown=-1;bool primed;
+        int lastField=-1,lastExplosion=-1,lastCountdown=-1,lastBounce=-1;bool primed;
 
         public void Initialize(DodgeballGame owner)
         {
@@ -67,6 +67,7 @@ namespace DodgeballPrototype
             }
             if(w.fieldId!=lastField&&lastField>=0)Play("gravity",.8f,1);
             if(w.explosionId!=lastExplosion&&lastExplosion>=0)Play("explode",.9f,1,w.ball.position);
+            if(w.bounceId!=lastBounce&&lastBounce>=0)Play("punch",Mathf.Clamp(w.bounceSpeed/14,.15f,.6f),1.45f,w.ball.position);
             int count=w.phase=="countdown"?Mathf.CeilToInt(w.phaseLeft):-1;
             if(count>0&&count!=lastCountdown)Play("beep",.75f,1);
             lastCountdown=count;
@@ -77,7 +78,7 @@ namespace DodgeballPrototype
             last.Clear();
             foreach(var p in w.players)last[p.id]=new PlayerState{id=p.id,hp=p.hp,wins=p.wins,throwCount=p.throwCount,feintCount=p.feintCount,dashCount=p.dashCount,
                 dodgeCount=p.dodgeCount,catchSuccessCount=p.catchSuccessCount,punchHitCount=p.punchHitCount};
-            lastField=w.fieldId;lastExplosion=w.explosionId;
+            lastField=w.fieldId;lastExplosion=w.explosionId;lastBounce=w.bounceId;
         }
     }
 }

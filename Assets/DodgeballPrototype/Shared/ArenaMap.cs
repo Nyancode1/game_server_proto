@@ -114,6 +114,36 @@ namespace DodgeballPrototype
             { float t=(from.y-radius)/(from.y-to.y); if(t<=nearest) {nearest=t;hit=true;} }
             return hit;
         }
+        // Same sweep as HitWall, plus the outward normal of the surface that was hit first.
+        public static bool HitWall(V3 from, V3 to, float radius, out float nearest, out V3 normal)
+        {
+            nearest=1;bool hit=false;normal=new V3(0,1,0);V3 e=new V3(radius,radius,radius),d=to-from;
+            foreach(ArenaBox box in Boxes)
+                if(SegmentBox(from,to,box.Min-e,box.Max+e,out float t)&&t<=nearest)
+                {nearest=t;hit=true;normal=BoxNormal(from+d*t,box.Min-e,box.Max+e,d);}
+            foreach(var ramp in Ramps)
+                if(SegmentRamp(from,to,ramp,radius,out float t)&&t<=nearest)
+                {
+                    nearest=t;hit=true;V3 p=from+d*t;float half=ramp.width*.5f+radius;
+                    float surface=ramp.Slope*(p.z-ramp.startZ)+radius*(float)Math.Sqrt(1+ramp.Slope*ramp.Slope);
+                    if(p.y>=surface-.05f)normal=new V3(0,1,-ramp.Slope).Normalized;
+                    else if(Math.Abs(p.x-ramp.x)>=half-.05f)normal=new V3(Math.Sign(p.x-ramp.x),0,0);
+                    else normal=new V3(0,0,Math.Sign(ramp.endZ-ramp.startZ));   // the tall back face
+                }
+            if (to.y < radius && from.y >= radius)
+            { float t=(from.y-radius)/(from.y-to.y); if(t<=nearest) {nearest=t;hit=true;normal=new V3(0,1,0);} }
+            return hit;
+        }
+        // The face of an (expanded) box a point on its surface sits on: the axis it is closest to leaving by.
+        static V3 BoxNormal(V3 p,V3 min,V3 max,V3 travel)
+        {
+            float[] gaps={p.x-min.x,max.x-p.x,p.y-min.y,max.y-p.y,p.z-min.z,max.z-p.z};
+            V3[] normals={new V3(-1,0,0),new V3(1,0,0),new V3(0,-1,0),new V3(0,1,0),new V3(0,0,-1),new V3(0,0,1)};
+            int best=-1;
+            for(int i=0;i<6;i++)
+                if(V3.Dot(normals[i],travel)<0&&(best<0||gaps[i]<gaps[best]))best=i;   // only faces the ball moved into
+            return best<0?new V3(0,1,0):normals[best];
+        }
         public static bool Clear(V3 from,V3 to) { return !HitWall(from,to,0,out _); }
 
         // A ramp is a convex wedge. Clip against its bounds and its sloping top plane.

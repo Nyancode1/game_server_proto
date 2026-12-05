@@ -111,6 +111,7 @@ internal static class SimulationTests
             CheckWallCling();
             CheckThrowCancel();
             CheckRallyHeat();
+            CheckBounce();
             Console.WriteLine("PASS: "+passed+" simulation checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
@@ -478,6 +479,35 @@ internal static class SimulationTests
         for(int i=0;i<10;i++)g.Step();
         Check(b.hp==1&&g.State.rally==0&&g.State.rallyThrower==0,"A hit ends the rally");
         Check(GameSimulation.HeatLevel(2)==0&&GameSimulation.HeatLevel(3)==1&&GameSimulation.HeatLevel(7)==3&&GameSimulation.HeatLevel(40)==3,"Heat levels step at rallies 3, 5 and 7");
+    }
+    static void CheckBounce()
+    {
+        // Free ball into the east boundary (face x=23.5): it rebounds instead of dropping dead.
+        var g=Ready();g.Player(1).position=new V3(-18,0,-18);g.Player(2).position=new V3(-18,0,18);
+        int bounces=g.State.bounceId;
+        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(19,1.6f,-14),velocity=new V3(26,0,0)};
+        for(int i=0;i<20&&g.State.ball.mode=="flying";i++)g.Step();
+        var ball=g.State.ball;
+        Check(ball.mode=="falling"&&ball.velocity.x< -6&&g.State.bounceId==bounces+1,"A wall hit bounces the ball back (vx="+ball.velocity.x.ToString("0.0")+")");
+        float hitX=ball.position.x;bool hopped=false;float lowest=10;int floorHits=0;bool wasDown=false;
+        for(int i=0;i<240&&ball.mode=="falling";i++)
+        {
+            g.Step();ball=g.State.ball;lowest=Math.Min(lowest,ball.position.y);
+            if(wasDown&&ball.velocity.y>0){hopped=true;floorHits++;}
+            wasDown=ball.velocity.y<0;
+        }
+        Check(ball.mode=="ground"&&ball.position.x<hitX-1.5f&&lowest>=ArenaMap.BallRadius-.001f,"The rebound carries the ball back into the court before it settles (x="+ball.position.x.ToString("0.0")+")");
+        Check(hopped&&floorHits==1,"The ball hops off the floor exactly once ("+floorHits+")");
+        // Player hit: the ball pops back off the body toward the thrower's side.
+        g=Ready();var b=g.Player(2);g.Player(1).position=new V3(11,0,-8);b.position=new V3(11,0,0);
+        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-2.5f),velocity=new V3(0,0,25)};
+        for(int i=0;i<10&&g.State.ball.mode=="flying";i++)g.Step();
+        Check(b.hp==1&&g.State.ball.mode=="falling"&&g.State.ball.velocity.z< -3&&g.State.ball.velocity.y>0,"A body hit bounces the ball back off the player (vz="+g.State.ball.velocity.z.ToString("0.0")+")");
+        // A slow loose ball rolling into a wall just stops against it.
+        g=Ready();g.Player(1).position=new V3(-18,0,-18);g.Player(2).position=new V3(-18,0,18);
+        g.State.ball=new BallState{mode="falling",position=new V3(22.6f,.4f,-14),velocity=new V3(2.5f,0,0),bounces=2};
+        for(int i=0;i<30;i++)g.Step();
+        Check(g.State.ball.position.x<=23.5f-ArenaMap.BallRadius+.01f&&g.State.ball.position.x>22.5f,"A slow loose ball stops against a wall without bouncing");
     }
     static GameSimulation Ready(){var g=new GameSimulation(42);g.AddPlayer(1,"CYAN");g.AddPlayer(2,"CORAL");for(int i=0;i<182;i++)g.Step();return g;}
     // The v4 map is built on these movement facts (ArtSource/MapDesign/arena-v4-measured.png).
