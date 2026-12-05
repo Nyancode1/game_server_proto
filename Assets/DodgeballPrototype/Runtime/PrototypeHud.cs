@@ -22,7 +22,7 @@ namespace DodgeballPrototype
             Paper=Hex("EAF2F8"),Muted=Hex("8A9BB0"),Dim=Hex("55657A"),Cyan=ArenaView.Cyan,Coral=ArenaView.Coral,
             Green=Hex("6FE6A0"),Purple=Hex("B79BFF"),Gold=Hex("FFBD4A"),Backdrop=Hex("05080D");
         static TMP_FontAsset bold,regular;
-        static Sprite roundSprite,circleSprite,ringSprite,fadeSprite;
+        static Sprite roundSprite,circleSprite,ringSprite,thickRingSprite,fadeSprite;
 
         DodgeballGame game;Canvas canvas;RectTransform rootRect,menuStage,hudStage,overlay;
         Page page=Page.Main,settingsReturn=Page.Main;int settingsTab,mainSelection,roomPage;bool renameOpen;float copiedTime=-10;
@@ -39,8 +39,9 @@ namespace DodgeballPrototype
         TMP_Text lobbyTitle,lobbyName,lobbyCode,lobbyCodeDesc,copyLabel,pauseSub,pauseLeaveLabel,settingsTitle;Image lobbyDot;
         TMP_Text windowValue,resolutionValue,frameValue,languageValue;Image vsyncTrack;RectTransform vsyncKnob;
         // HUD
-        TMP_Text myName,rivalName,score,round,bigText,subText,toast,delay,powerValue,holdLabel,ballHint;
-        Image[] myLives,rivalLives;Image hurtOverlay,powerFill,holdFill;RectTransform meter,target,ballChip;
+        TMP_Text myName,rivalName,score,round,bigText,subText,toast,delay,powerValue,holdLabel,ballHint,aimPower,heatLabel;
+        Image[] myLives,rivalLives;Image hurtOverlay,powerFill,holdFill,aimRing,aimRingBack,heatDot;RectTransform meter,target,ballChip,heatBadge;
+        int lastCancel,lastWallDash,lastHeat;
         Ability roll,catchBall,punch,field;
         float toastTime=-10,goTime=-10,hurt;int lastHp=2,myWinsBefore,rivalWinsBefore;string lastPhase="";
         int lastDodge,lastCatch,lastPunch;bool countersPrimed;
@@ -53,7 +54,7 @@ namespace DodgeballPrototype
         public void Initialize(DodgeballGame owner)
         {
             game=owner;
-            if(roundSprite==null){roundSprite=RoundedSprite();circleSprite=CircleSprite(false);ringSprite=CircleSprite(true);fadeSprite=FadeSprite();}
+            if(roundSprite==null){roundSprite=RoundedSprite();circleSprite=CircleSprite(false);ringSprite=CircleSprite(true);thickRingSprite=CircleSprite(true,16);fadeSprite=FadeSprite();}
             if(bold==null)CreateFonts();
             if(!FindFirstObjectByType<EventSystem>())
             {var events=new GameObject("P90 Event System",typeof(EventSystem),typeof(InputSystemUIInputModule));events.GetComponent<InputSystemUIInputModule>().AssignDefaultActions();}
@@ -260,7 +261,7 @@ namespace DodgeballPrototype
             SliderRow(controls.transform,118,Loc.T("settings.sensitivity"),.2f,3,GameSettings.Sensitivity,GameSettings.SetSensitivity);
             Text(controls.transform,Loc.T("controls.keys"),40,216,600,26,18,Paper);
             var bindings=new[]{("controls.move","W A S D"),("controls.jump",Loc.T("key.space")),("controls.roll","Shift"),("controls.catch","E / "+Loc.T("key.rmb")),
-                ("controls.throw",Loc.T("key.lmb")),("controls.punch",Loc.T("key.lmb")),("controls.feint","F"),("controls.field","Q"),("controls.menu","Esc")};
+                ("controls.throw",Loc.T("key.lmb")),("controls.cancel",Loc.T("key.rmb")),("controls.punch",Loc.T("key.lmb")),("controls.feint","F"),("controls.field","Q"),("controls.menu","Esc")};
             for(int i=0;i<bindings.Length;i++)
             {
                 float x=40+(i/5)*516,y=254+(i%5)*62;
@@ -323,14 +324,20 @@ namespace DodgeballPrototype
             toast=Text(t,"",400,560,800,36,24,Cyan,TextAlignmentOptions.Center);
             delay=Text(t,"",500,118,600,26,16,Coral,TextAlignmentOptions.Center);
             // Throw meter (only while holding the ball)
-            meter=Node(t,"Throw meter",590,668,420,72);
-            Text(meter,Loc.T("hud.power"),0,0,200,22,14,Paper);
-            powerValue=Text(meter,"",220,-2,200,26,18,Cyan,TextAlignmentOptions.TopRight);
-            Rounded(meter,"Power track",0,26,420,10,new Color(FieldColor.r,FieldColor.g,FieldColor.b,.9f),5);
-            powerFill=Rounded(meter,"Power fill",0,26,0,10,Cyan,5);
-            Rounded(meter,"Hold track",0,44,420,4,new Color(FieldColor.r,FieldColor.g,FieldColor.b,.9f),2);
-            holdFill=Rounded(meter,"Hold fill",0,44,0,4,Coral,2);
-            holdLabel=Text(meter,"",0,54,420,20,12,Coral,TextAlignmentOptions.Top,false);
+            // A solid card behind the bar keeps it readable over bright arena surfaces.
+            meter=Card(t,"Throw meter",560,662,480,112,new Color(PanelColor.r,PanelColor.g,PanelColor.b,.9f),14,true);
+            Text(meter,Loc.T("hud.power"),24,14,200,24,17,Paper);
+            powerValue=Text(meter,"",256,8,200,34,28,Cyan,TextAlignmentOptions.TopRight);
+            Rounded(meter,"Power track",24,46,432,18,new Color(0,0,0,.55f),9);
+            powerFill=Rounded(meter,"Power fill",24,46,0,18,Cyan,9);
+            for(int i=1;i<4;i++)Image(meter,"Power notch",24+i*108,46,2,18,new Color(Paper.r,Paper.g,Paper.b,.25f));
+            Rounded(meter,"Hold track",24,74,432,6,new Color(0,0,0,.55f),3);
+            holdFill=Rounded(meter,"Hold fill",24,74,0,6,Coral,3);
+            holdLabel=Text(meter,"",24,84,432,20,13,Coral,TextAlignmentOptions.Top,false);
+            // Rally heat badge under the scoreboard.
+            heatBadge=Card(t,"Rally heat",660,108,280,34,new Color(PanelColor.r,PanelColor.g,PanelColor.b,.9f),17,true);
+            heatDot=Circle(heatBadge,"Heat dot",16,11,12,Gold);
+            heatLabel=Text(heatBadge,"",36,6,232,24,16,Gold,TextAlignmentOptions.TopLeft);
             // Ability bar, bottom centre
             roll=AbilityCard(t,0,Loc.T("ability.roll"),"Shift",Cyan);
             catchBall=AbilityCard(t,1,Loc.T("ability.catch"),"E",Green);
@@ -365,6 +372,14 @@ namespace DodgeballPrototype
             Centered(centre,"Dot",0,0,4,4,Paper,circleSprite);
             foreach(var d in new[]{Vector2.up,Vector2.down,Vector2.left,Vector2.right})
                 Centered(centre,"Tick",d.x*16,d.y*16,d.x!=0?9:2,d.x!=0?2:9,new Color(Paper.r,Paper.g,Paper.b,.85f),null);
+            // Charge ring around the crosshair: where the eyes already are while aiming.
+            aimRingBack=Centered(centre,"Charge ring track",0,0,64,64,new Color(0,0,0,.45f),thickRingSprite);
+            aimRing=Centered(centre,"Charge ring",0,0,64,64,Cyan,thickRingSprite);
+            aimRing.type=UnityEngine.UI.Image.Type.Filled;aimRing.fillMethod=UnityEngine.UI.Image.FillMethod.Radial360;
+            aimRing.fillOrigin=(int)UnityEngine.UI.Image.Origin360.Top;aimRing.fillClockwise=true;aimRing.fillAmount=0;
+            aimPower=Text(centre,"",-60,-46,120,26,18,Paper,TextAlignmentOptions.Top);
+            aimPower.rectTransform.anchorMin=aimPower.rectTransform.anchorMax=aimPower.rectTransform.pivot=new Vector2(.5f,.5f);
+            aimPower.rectTransform.anchoredPosition=new Vector2(0,-50);
             target=new GameObject("Lock marker",typeof(RectTransform)).GetComponent<RectTransform>();target.SetParent(rootRect,false);
             target.anchorMin=target.anchorMax=new Vector2(.5f,.5f);target.sizeDelta=Vector2.zero;
             Centered(target,"Ring",0,0,84,84,Coral,ringSprite);
@@ -508,12 +523,31 @@ namespace DodgeballPrototype
 
             bool holding=w.ball.mode=="held"&&w.ball.owner==game.LocalId;
             meter.gameObject.SetActive(holding);
+            float charge=holding?game.ChargeShown:0;
+            Color chargeColor=charge>=.999f?Color.Lerp(Gold,Color.white,(Mathf.Sin(Time.unscaledTime*14)+1)*.3f):Color.Lerp(Cyan,Gold,charge);
             if(holding)
             {
-                float charge=me.bonusLeft>0?1:me.charge;
-                powerFill.rectTransform.sizeDelta=new Vector2(420*charge,10);powerValue.text=Mathf.RoundToInt(charge*100)+"%";
-                holdFill.rectTransform.sizeDelta=new Vector2(420*Mathf.Clamp01(w.ball.holdLeft/GameSimulation.HoldSeconds),4);
+                powerFill.rectTransform.sizeDelta=new Vector2(432*charge,18);powerFill.color=chargeColor;
+                powerValue.text=Mathf.RoundToInt(charge*100)+"%";powerValue.color=chargeColor;
+                holdFill.rectTransform.sizeDelta=new Vector2(432*Mathf.Clamp01(w.ball.holdLeft/GameSimulation.HoldSeconds),6);
                 holdLabel.text=w.ball.bomb?Loc.T("hud.bomb"):Loc.F("hud.throwWithin",w.ball.holdLeft.ToString("0.0"));
+            }
+            bool ring=charge>0;
+            aimRing.gameObject.SetActive(ring);aimRingBack.gameObject.SetActive(ring);aimPower.gameObject.SetActive(ring);
+            if(ring)
+            {
+                aimRing.fillAmount=charge;aimRing.color=chargeColor;
+                float pulse=charge>=.999f?1+Mathf.Sin(Time.unscaledTime*14)*.06f:1;
+                aimRing.rectTransform.localScale=aimRingBack.rectTransform.localScale=Vector3.one*pulse;
+                aimPower.text=charge>=.999f?Loc.T("hud.max"):Mathf.RoundToInt(charge*100)+"%";aimPower.color=chargeColor;
+            }
+            int heat=GameSimulation.HeatLevel(w.rally);
+            heatBadge.gameObject.SetActive(w.rally>0);
+            if(w.rally>0)
+            {
+                Color hc=heat>0?BallFlightVfx.HeatColor(heat):Muted;
+                heatLabel.text=Loc.F("hud.rally",w.rally)+(heat>0?"  ·  "+Loc.T("hud.heat"+heat):"");heatLabel.color=hc;heatDot.color=hc;
+                heatDot.rectTransform.localScale=Vector3.one*(heat>0?1+Mathf.Sin(Time.unscaledTime*(5+3*heat))*.2f:1);
             }
             bool rivalHolds=w.ball.mode=="held"&&w.ball.owner!=game.LocalId&&w.ball.owner!=0;
             SetAbility(roll,me.dashCooldown,GameSimulation.DodgeCooldownSeconds,Loc.T("ability.roll"),Cyan);
@@ -563,8 +597,13 @@ namespace DodgeballPrototype
                 if(me.dodgeCount>lastDodge)ShowToast("hud.dodged",Cyan);
                 if(me.catchSuccessCount>lastCatch)ShowToast("hud.perfectCatch",Green);
                 if(me.punchHitCount>lastPunch)ShowToast("hud.punchHit",Coral);
+                if(me.cancelCount>lastCancel)ShowToast("hud.cancelled",Muted);
+                if(me.wallDashCount>lastWallDash)ShowToast("hud.wallDash",Cyan);
+                int heat=GameSimulation.HeatLevel(game.World.rally);
+                if(heat>lastHeat)ShowToast("hud.heat"+heat+".up",BallFlightVfx.HeatColor(heat));
             }
-            lastDodge=me.dodgeCount;lastCatch=me.catchSuccessCount;lastPunch=me.punchHitCount;countersPrimed=true;
+            lastDodge=me.dodgeCount;lastCatch=me.catchSuccessCount;lastPunch=me.punchHitCount;
+            lastCancel=me.cancelCount;lastWallDash=me.wallDashCount;lastHeat=GameSimulation.HeatLevel(game.World.rally);countersPrimed=true;
             float age=Time.unscaledTime-toastTime;
             toast.alpha=age<1.6f?1:Mathf.Clamp01(1-(age-1.6f)/.4f);
         }
@@ -761,9 +800,9 @@ namespace DodgeballPrototype
             tex.SetPixels32(pixels);tex.Apply();
             return Sprite.Create(tex,new UnityEngine.Rect(0,0,size,size),new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect,new Vector4(radius+2,radius+2,radius+2,radius+2));
         }
-        static Sprite CircleSprite(bool ring)
+        static Sprite CircleSprite(bool ring,float thickness=3.5f)
         {
-            const int size=128;const float r=63,thickness=3.5f;
+            const int size=128;const float r=63;
             var tex=new Texture2D(size,size,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
             var pixels=new Color32[size*size];
             for(int y=0;y<size;y++)for(int x=0;x<size;x++)

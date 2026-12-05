@@ -74,6 +74,13 @@ namespace DodgeballPrototype
                 if(baseState!="Locomotion"){Animator.CrossFadeInFixedTime("Locomotion",.055f,0);baseState="Locomotion";}
                 UpperTwist=Mathf.Clamp(Mathf.DeltaAngle(PelvisYaw,aimYaw),-80,80);
             }
+            // Clinging to a wall: back against it, upper body still follows the aim.
+            if(player.clingLeft>0)
+            {
+                Vector3 n=ArenaView.ToUnity(player.wallNormal);
+                if(n.sqrMagnitude>.1f)PelvisYaw=Mathf.MoveTowardsAngle(PelvisYaw,Mathf.Atan2(n.x,n.z)*Mathf.Rad2Deg,900*dt);
+                UpperTwist=Mathf.Clamp(Mathf.DeltaAngle(PelvisYaw,aimYaw),-80,80);
+            }
             transform.rotation=Quaternion.Euler(0,PelvisYaw,0);
             bool holding=ball.mode=="held"&&ball.owner==player.id;
             bool newThrow=lastThrow!=player.throwCount||lastFeint!=player.feintCount;

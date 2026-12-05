@@ -138,14 +138,16 @@ namespace DodgeballPrototype
         // Solids PUSH the circle out along the shortest direction (slide), instead of
         // cancelling the move. The old "cancel the move" rule froze a player who ended a
         // frame overlapping a ramp side: every direction, including "away", was cancelled.
-        public static void Move(PlayerState p, V3 horizontal, float dt, bool jump)
+        // Returns the total horizontal push the walls applied (zero when nothing was touched): its direction is the wall normal.
+        public static V3 Move(PlayerState p, V3 horizontal, float dt, bool jump)
         {
             if (jump && p.grounded) { p.verticalSpeed=8; p.grounded=false; }
             int steps=Math.Max(1,(int)Math.Ceiling(horizontal.Length/.18f));
             V3 step=horizontal/steps;
             V3 pos=p.position;
+            V3 pushed=new V3();
             if(steps==1&&horizontal.Length<.00001f)PushOut(ref pos);   // standing still still escapes overlaps
-            for(int s=0;s<steps;s++){pos=pos+step;PushOut(ref pos);}
+            else for(int s=0;s<steps;s++){V3 free=pos+step;pos=free;PushOut(ref pos);pushed=pushed+(pos-free);}
             p.position.x=pos.x;p.position.z=pos.z;
 
             float oldY=p.position.y;
@@ -161,6 +163,7 @@ namespace DodgeballPrototype
                 else p.grounded=false;
             }
             p.position.y=newY;
+            pushed.y=0;return pushed;
         }
         // Highest walkable surface under the player's centre that the feet can reach.
         public static float GroundUnder(float x,float z,float feet)

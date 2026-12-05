@@ -108,6 +108,9 @@ internal static class SimulationTests
             CheckHoldTime();
             CheckSmoothLock();
             CheckDesignRules();
+            CheckWallCling();
+            CheckThrowCancel();
+            CheckRallyHeat();
             Console.WriteLine("PASS: "+passed+" simulation checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
@@ -121,8 +124,9 @@ internal static class SimulationTests
         foreach(float offset in new[]{-45f,-30f,0f,30f,45f})
         foreach(float pitch in new[]{0f,12f})
         foreach(float power in new[]{0f,1f})
+        foreach(int rally in new[]{0,7})
         {
-            var g=Ready();var a=g.Player(1);var b=g.Player(2);
+            var g=Ready();var a=g.Player(1);var b=g.Player(2);g.State.rally=rally;g.State.rallyThrower=rally>0?2:0;
             a.position=new V3(-distance*.5f,6,-10);b.position=new V3(distance*.5f,6,-10);
             float yaw=90+offset;V3 forward=V3.Forward(yaw,pitch),right=V3.Forward(yaw+90),up=V3.Cross(forward,right);
             a.charge=power;g.State.ball=new BallState{mode="held",owner=1,holdLeft=10};
@@ -132,7 +136,7 @@ internal static class SimulationTests
             for(int i=0;i<180&&g.State.ball.mode=="flying"&&b.hp==2;i++)
             {a.position.y=b.position.y=6;a.verticalSpeed=b.verticalSpeed=0;g.Step();}
             shots++;
-            if(!locked||b.hp!=1)failures.Add($"distance={distance}, offset={offset}, pitch={pitch}, power={power}, locked={locked}, mode={g.State.ball.mode}");
+            if(!locked||b.hp!=1)failures.Add($"distance={distance}, offset={offset}, pitch={pitch}, power={power}, rally={rally}, locked={locked}, mode={g.State.ball.mode}");
         }
         if(failures.Count>0)Console.WriteLine(string.Join(Environment.NewLine,failures.Take(8)));
         Check(failures.Count==0,$"Stationary target hit by all {shots} clear-lane throws ({failures.Count} misses)");
@@ -169,7 +173,7 @@ internal static class SimulationTests
             Check(peak>1.5f&&b.hp==1,"Clearly visible side arc returns to the target at power "+power);
             peaks.Add(peak);times.Add(frames);
         }
-        Check(Math.Abs(peaks[0]-peaks[1])<.12f&&times[1]<times[0]*.65f,"Full charge preserves curve geometry while travelling faster");
+        Check(peaks[1]>peaks[0]*1.3f&&times[1]<times[0]*.8f,"Full charge bends wider and still arrives sooner (peak "+peaks[0].ToString("0.00")+" -> "+peaks[1].ToString("0.00")+" m)");
     }
     static void CheckDirectionalCatch()
     {
@@ -407,6 +411,73 @@ internal static class SimulationTests
             }
             Check(b.hp==1,"A far ball keeps tracking an early roll plus strafe (dir="+dir+")");
         }
+    }
+    static void CheckWallCling()
+    {
+        // East boundary: its inner face is at x=23.5. Jump, then roll into it.
+        foreach(float yaw in new[]{270f,90f})
+        {
+            var g=Ready();var a=g.Player(1);a.position=new V3(21.3f,0,-18);
+            g.Submit(1,new InputCommand{sequence=1,yaw=yaw,jump=true});g.Step();g.Step();
+            g.Submit(1,new InputCommand{sequence=2,yaw=yaw,moveX=1,dash=true});
+            for(int i=0;i<12&&a.clingLeft<=0;i++)g.Step();
+            Check(a.clingLeft>0&&!a.grounded&&a.wallNormal.x<-.9f&&a.position.y>.8f,"An airborne roll into a wall grabs it (yaw="+yaw+", y="+a.position.y.ToString("0.00")+")");
+            float heldY=a.position.y;for(int i=0;i<10;i++)g.Step();
+            Check(a.clingLeft>0&&a.position.y>heldY-.1f,"The wall holds the player up while clinging (y="+a.position.y.ToString("0.00")+")");
+            float x=a.position.x;
+            g.Submit(1,new InputCommand{sequence=3,yaw=yaw,dash=true});g.Step();
+            Check(a.clingLeft==0&&a.wallDashing&&a.wallDashCount==1&&a.dashDirection.x<-.3f&&a.verticalSpeed>0,"Rolling again launches off the wall, away from it (yaw="+yaw+")");
+            for(int i=0;i<10;i++)g.Step();
+            Check(a.position.x<x-2.5f,"The wall dash covers ground fast (moved "+(x-a.position.x).ToString("0.0")+" m)");
+        }
+        var game=Ready();var p=game.Player(1);p.position=new V3(21.3f,0,-18);
+        game.Submit(1,new InputCommand{sequence=1,moveX=1,dash=true});for(int i=0;i<20;i++)game.Step();
+        Check(p.clingLeft==0&&p.grounded&&p.wallClings==0,"A grounded roll into a wall does not grab it");
+        game=Ready();p=game.Player(1);p.position=new V3(21.3f,0,-18);
+        game.Submit(1,new InputCommand{sequence=1,jump=true});game.Step();game.Step();
+        game.Submit(1,new InputCommand{sequence=2,moveX=1,dash=true});
+        for(int i=0;i<12&&p.clingLeft<=0;i++)game.Step();
+        bool clung=p.clingLeft>0;
+        for(int i=0;i<120&&!p.grounded;i++)game.Step();
+        Check(clung&&p.grounded&&p.clingLeft==0&&p.wallClings==0,"Not launching lets the player drop off the wall and land");
+    }
+    static void CheckThrowCancel()
+    {
+        var g=Ready();var a=g.Player(1);a.position=new V3(0,0,-12);g.Player(2).position=new V3(18,0,18);
+        g.State.ball=new BallState{mode="held",owner=1,holdLeft=5};
+        for(int i=1;i<30;i++){g.Submit(1,new InputCommand{sequence=i,yaw=180,charge=true});g.Step();}
+        Check(a.charging&&a.charge>.3f,"Holding left click charges the throw");
+        g.Submit(1,new InputCommand{sequence=30,yaw=180,charge=true,cancel=true});g.Step();
+        Check(!a.charging&&a.charge==0&&a.cancelCount==1&&g.State.ball.owner==1,"Right click cancels the charge and keeps the ball");
+        for(int i=31;i<40;i++){g.Submit(1,new InputCommand{sequence=i,yaw=180,charge=true});g.Step();}
+        Check(a.charge==0,"Still holding left click after a cancel does not charge again");
+        g.Submit(1,new InputCommand{sequence=40,yaw=180,throwBall=true});g.Step();
+        Check(g.State.ball.mode=="held"&&g.State.ball.owner==1&&a.throwCount==0,"Releasing after a cancel throws nothing");
+        for(int i=41;i<50;i++){g.Submit(1,new InputCommand{sequence=i,yaw=180,charge=true});g.Step();}
+        g.Submit(1,new InputCommand{sequence=50,yaw=180,throwBall=true});g.Step();
+        Check(g.State.ball.mode=="flying"&&a.throwCount==1,"The next press and release throws normally");
+    }
+    static void CheckRallyHeat()
+    {
+        var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(-18,0,-18);b.position=new V3(18,0,18);
+        int seq=0;var speeds=new List<float>();var heats=new List<int>();
+        for(int i=0;i<9;i++)
+        {
+            int id=i%2==0?1:2;var p=g.Player(id);
+            g.State.ball=new BallState{mode="held",owner=id,holdLeft=5};
+            // Facing away from the rival: a free throw, so heat is read straight from the launch speed.
+            g.Submit(id,new InputCommand{sequence=++seq,yaw=id==1?225:45,throwBall=true});g.Step();
+            speeds.Add(g.State.ball.velocity.Length);heats.Add(g.State.ball.heat);
+        }
+        Check(g.State.rally==8&&string.Join(",",heats)=="0,0,0,1,1,2,2,3,3","Alternating throws build rally heat ("+string.Join(",",heats)+")");
+        Check(speeds[8]>speeds[0]*1.25f,"A max-heat ball flies faster ("+speeds[0].ToString("0.0")+" -> "+speeds[8].ToString("0.0")+")");
+        g.State.ball=new BallState{mode="held",owner=1,holdLeft=5};
+        g.Submit(1,new InputCommand{sequence=++seq,yaw=225,throwBall=true});g.Step();
+        Check(g.State.rally==8,"Throws only count when the thrower alternates");
+        g.State.ball=new BallState{mode="flying",thrower=1,position=b.position+new V3(0,1.05f,-1.5f),velocity=new V3(0,0,25)};
+        for(int i=0;i<10;i++)g.Step();
+        Check(b.hp==1&&g.State.rally==0&&g.State.rallyThrower==0,"A hit ends the rally");
+        Check(GameSimulation.HeatLevel(2)==0&&GameSimulation.HeatLevel(3)==1&&GameSimulation.HeatLevel(7)==3&&GameSimulation.HeatLevel(40)==3,"Heat levels step at rallies 3, 5 and 7");
     }
     static GameSimulation Ready(){var g=new GameSimulation(42);g.AddPlayer(1,"CYAN");g.AddPlayer(2,"CORAL");for(int i=0;i<182;i++)g.Step();return g;}
     // The v4 map is built on these movement facts (ArtSource/MapDesign/arena-v4-measured.png).

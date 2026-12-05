@@ -65,16 +65,25 @@ namespace DodgeballPrototype
             var gradient=new Gradient();gradient.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(color,.2f),new GradientColorKey(color,1)},
                 new[]{new GradientAlphaKey(alpha,0),new GradientAlphaKey(alpha*.65f,.45f),new GradientAlphaKey(0,1)});return gradient;
         }
-        public void Present(BallState ball,Transform grip)
+        // Rally heat colours: 1 gold, 2 red-hot, 3 blue-white.
+        public static Color HeatColor(int heat)
+        {return heat>=3?new Color(.35f,.78f,1f):heat==2?new Color(1,.26f,.08f):heat==1?new Color(1,.8f,.18f):new Color(1,.65f,.08f);}
+        public void Present(BallState ball,Transform grip,int heat=0)
         {
             bool next=ball.mode=="flying";heldGrip=ball.mode=="held"?grip:null;lastOwner=ball.owner;
-            Color color=ball.bomb?ArenaView.Coral:Color.Lerp(new Color(1,.65f,.08f),new Color(1,.25f,.06f),ball.power);
-            outer.colorGradient=Gradient(color,.65f);core.colorGradient=Gradient(new Color(1,.95f,.75f),1);
+            Color color=ball.bomb?ArenaView.Coral:heat>0?HeatColor(heat):Color.Lerp(new Color(1,.65f,.08f),new Color(1,.25f,.06f),ball.power);
+            outer.colorGradient=Gradient(color,.65f+.1f*heat);core.colorGradient=Gradient(heat>=3?new Color(.9f,.97f,1f):new Color(1,.95f,.75f),1);
+            outer.widthMultiplier=.55f*(1+.35f*heat);outer.time=.48f+.12f*heat;core.widthMultiplier=.14f*(1+.3f*heat);
             var main=sparks.main;main.startColor=color;
+            var emission=sparks.emission;emission.rateOverTime=next?38+32*heat:12*heat;
+            // From heat 2 the ball smoulders in hand and on the ground too.
+            bool aura=!next&&heat>=2&&ball.mode!="respawning"&&visible;
             if(next&&!flying){Clear();sparks.Play();}
+            if(aura&&!sparks.isPlaying)sparks.Play();
+            if(!next&&!aura&&sparks.isPlaying&&!flying)sparks.Stop(true,ParticleSystemStopBehavior.StopEmitting);
             if(!next&&flying)
             {
-                sparks.Stop(true,ParticleSystemStopBehavior.StopEmitting);
+                if(!aura)sparks.Stop(true,ParticleSystemStopBehavior.StopEmitting);
                 if(ball.mode=="falling")
                 {var burst=new ParticleSystem.EmitParams{position=ArenaView.ToUnity(ball.position),startColor=color,startSize=.08f,startLifetime=.35f};impact.Play();impact.Emit(burst,14);}
             }

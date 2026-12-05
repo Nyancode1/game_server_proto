@@ -36,6 +36,8 @@ namespace DodgeballPrototype
         public V3 cameraPosition;
         public double clientTime;
         public bool jump, dash, catchBall, charge, throwBall, fake, punch, skill;
+        // Right click while holding the ball: drop the current charge without throwing.
+        public bool cancel;
     }
 
     [Serializable]
@@ -48,6 +50,11 @@ namespace DodgeballPrototype
         public float yaw, pitch, verticalSpeed, dashLeft, dashCooldown, catchLeft, catchCooldown;
         public float stunLeft, charge, bonusLeft, fakeLeft, invulnerableLeft, throwLeft;
         public float punchLeft, punchCooldown, skillCooldown;
+        // Wall cling: an airborne roll into a wall sticks to it; roll or jump again to launch along the look direction.
+        public float clingLeft;
+        public V3 wallNormal;
+        public int wallClings, wallDashCount, cancelCount;
+        public bool wallDashing, throwCancelled;
         public bool grounded = true, charging, catchArmed;
         public double echoedTime;
     }
@@ -65,6 +72,8 @@ namespace DodgeballPrototype
         public int lockout;
         public float lockoutLeft;
         public bool bomb, curveInitialized;
+        // Rally heat the ball was thrown with (0-3): faster and sharper the longer a rally lasts.
+        public int heat;
     }
 
     [Serializable]
@@ -78,6 +87,8 @@ namespace DodgeballPrototype
         public V3 fieldPosition;
         public float fieldTime;
         public bool fieldStole;
+        // Rally: throws that alternate between the two players. Reset by any damage or a new round.
+        public int rally, rallyThrower;
         public float time, roundTime, phaseLeft;
         // waiting, countdown, playing, roundOver, matchOver
         public string phase = "waiting", notice = "WAITING FOR TWO PLAYERS";

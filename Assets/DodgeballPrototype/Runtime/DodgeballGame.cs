@@ -16,6 +16,9 @@ namespace DodgeballPrototype
         public Camera ViewCamera {get;private set;}
         public bool HasTarget {get;private set;}
         public Vector2 TargetScreen {get;private set;}
+        // Throw charge shown on the HUD: counted on this client from the mouse so the bar never lags the snapshots.
+        public float ChargeShown {get;private set;}
+        bool cancelHeld;
         public float StateAge {get;private set;}
         public string Status {get;private set;}="Same Wi-Fi / LAN: create a room, or join a nearby room.";
         public bool MenuOpen {get;private set;}=true;
@@ -282,7 +285,7 @@ namespace DodgeballPrototype
                     pending.yaw=yaw;pending.pitch=pitch;pending.aspect=ViewCamera.aspect;
                     pending.cameraPosition=ArenaView.ToShared(ViewCamera.transform.position);
                     connection.Send(new Packet{type="input",input=pending});
-                    pending.jump=pending.dash=pending.catchBall=pending.throwBall=pending.fake=pending.punch=pending.skill=false;
+                    pending.jump=pending.dash=pending.catchBall=pending.throwBall=pending.fake=pending.punch=pending.skill=pending.cancel=false;
                     sendTime=Time.unscaledTime+1f/30;
                 }
             }
@@ -317,6 +320,7 @@ namespace DodgeballPrototype
                 predictionVisualOffset=displayed-ArenaView.ToUnity(predicted.position);
             }
             predicted.stunLeft=me.stunLeft;predicted.dashLeft=me.dashLeft;predicted.dashDirection=me.dashDirection;predicted.charging=me.charging;
+            predicted.wallDashing=me.wallDashing;predicted.clingLeft=me.clingLeft;predicted.wallClings=me.wallClings;predicted.wallNormal=me.wallNormal;
             if(me.hp<oldHp)visualShake=.3f;oldHp=me.hp;lastRound=World.round;
             bool active=World.phase!="waiting";
             if(active&&!wasPlaying&&!smoke)SetMenu(false);
@@ -343,9 +347,16 @@ namespace DodgeballPrototype
             pending.moveX=move.x;pending.moveZ=move.z;
             pending.jump|=k.spaceKey.wasPressedThisFrame;pending.dash|=k.leftShiftKey.wasPressedThisFrame;
             jumpPredictionQueued|=k.spaceKey.wasPressedThisFrame;
-            pending.catchBall|=Mouse.current.rightButton.wasPressedThisFrame||k.eKey.wasPressedThisFrame;
-            pending.fake|=k.fKey.wasPressedThisFrame;
             bool holdingBall=World.ball.mode=="held"&&World.ball.owner==LocalId;
+            // Right click: catch when empty-handed, cancel the charge while holding the ball.
+            bool right=Mouse.current.rightButton.wasPressedThisFrame;
+            pending.catchBall|=(!holdingBall&&right)||k.eKey.wasPressedThisFrame;
+            bool charging=holdingBall&&Mouse.current.leftButton.isPressed;
+            if(holdingBall&&right&&charging){pending.cancel=true;cancelHeld=true;}
+            if(!Mouse.current.leftButton.isPressed)cancelHeld=false;
+            var self=LocalPlayer;
+            ChargeShown=!holdingBall?0:self!=null&&self.bonusLeft>0?1:charging&&!cancelHeld?Mathf.Clamp01(ChargeShown+dt/1.1f):0;
+            pending.fake|=k.fKey.wasPressedThisFrame;
             // Left click: charge/throw while holding the ball, punch while empty-handed.
             pending.punch|=!holdingBall&&Mouse.current.leftButton.wasPressedThisFrame;
             pending.skill|=k.qKey.wasPressedThisFrame;
@@ -359,13 +370,12 @@ namespace DodgeballPrototype
             var me=LocalPlayer;if(me==null)return;
             V3 move=new V3(pending.moveX,0,pending.moveZ);
             if(me.stunLeft>0)move=new V3();
-            V3 displacement=predicted.dashLeft>0?predicted.dashDirection*GameSimulation.DodgeSpeed*Mathf.Min(dt,predicted.dashLeft):move*GameSimulation.MoveSpeed(yaw,me.charging,move)*dt;
-            predicted.dashLeft=Mathf.Max(0,predicted.dashLeft-dt);
+            V3 walk=move*GameSimulation.MoveSpeed(yaw,me.charging,move)*dt;
             bool jump=jumpPredictionQueued&&predicted.grounded&&me.stunLeft<=0;
             jumpPredictionQueued=false;
             if(jump){jumpAwaitingAck=true;jumpSequence=sequence+1;jumpStarted=Time.unscaledTime;}
             float beforeY=predicted.position.y;bool wasGrounded=predicted.grounded;
-            ArenaMap.Move(predicted,displacement,dt,jump);
+            GameSimulation.Locomote(predicted,walk,dt,jump);
             float rise=predicted.position.y-beforeY;
             if(wasGrounded&&predicted.grounded&&!jump&&Mathf.Abs(rise)>.06f)stepOffset=Mathf.Clamp(stepOffset-rise,-.6f,.6f);
         }
@@ -444,9 +454,14 @@ namespace DodgeballPrototype
             }
             ballVisual.position=Vector3.Distance(ballVisual.position,pos)>4?pos:Vector3.Lerp(ballVisual.position,pos,1-Mathf.Exp(-35*dt));
             ballVisual.Rotate(new Vector3(150,90,60)*dt,Space.Self);
-            ballFx.Present(b,grip);
-            Color color=b.mode=="pulled"?new Color(.62f,.4f,1f):b.bomb?Color.Lerp(ArenaView.Coral,Color.white,(Mathf.Sin(Time.time*12)+1)*.25f):b.mode=="flying"?ArenaView.Coral:new Color(1,.67f,.13f);
-            ballMaterial.color=color;ballMaterial.SetColor("_EmissionColor",color*.6f);ballLight.color=color;
+            // Rally heat: a flying ball shows the heat it was thrown with; a held or loose ball shows the heat built so far.
+            int heat=b.mode=="flying"?b.heat:b.mode=="respawning"?0:GameSimulation.HeatLevel(World.rally);
+            ballFx.Present(b,grip,heat);
+            Color color=b.mode=="pulled"?new Color(.62f,.4f,1f):b.bomb?Color.Lerp(ArenaView.Coral,Color.white,(Mathf.Sin(Time.time*12)+1)*.25f):
+                heat>0?Color.Lerp(BallFlightVfx.HeatColor(heat),Color.white,(Mathf.Sin(Time.time*(6+4*heat))+1)*.12f):
+                b.mode=="flying"?ArenaView.Coral:new Color(1,.67f,.13f);
+            ballMaterial.color=color;ballMaterial.SetColor("_EmissionColor",color*(.6f+.7f*heat));ballLight.color=color;
+            ballLight.intensity=1.7f+1.1f*heat;ballLight.range=3+1.2f*heat;
             // Keep the effect driver alive after hiding the ball so its explosion can finish.
             ballFx.SetVisible(b.mode!="respawning");
         }
