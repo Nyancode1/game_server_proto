@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using DodgeballPrototype;
 
@@ -13,26 +14,28 @@ internal static class SimulationTests
             CheckStationaryCurvedShots();
             CheckVisibleCurveAtBothPowers();
             CheckDirectionalCatch();
+            CheckTimedRoll();
+            CheckFarRollTracked();
             CheckRollingCatch();
             CheckFreeBallPhysics();
             CheckRamps();
             Check(ArenaMap.SegmentBox(new V3(-2,1,0),new V3(2,1,0),new V3(-.1f,0,-1),new V3(.1f,2,1),out float t)&&t<.5f,"Swept collision catches thin walls");
             var g=Ready();var a=g.Player(1);var b=g.Player(2);
-            a.position=new V3(0,0,0);b.position=new V3(0,0,3);
-            g.State.ball=new BallState{mode="ground",position=new V3(0,.25f,0)};g.Step();
+            a.position=new V3(11,0,0);b.position=new V3(11,0,3);
+            g.State.ball=new BallState{mode="ground",position=new V3(11,.25f,0)};g.Step();
             Check(g.State.ball.owner==1,"Pickup assigned by server");
-            g.Submit(1,new InputCommand{sequence=1,yaw=40,cameraPosition=new V3(-2.7f,2,-3.2f),throwBall=true});g.Step();
+            g.Submit(1,new InputCommand{sequence=1,yaw=40,cameraPosition=new V3(8.3f,2,-3.2f),throwBall=true});g.Step();
             Check(g.State.ball.mode=="flying"&&g.State.ball.target==2,"Screen-edge target acquired");
             V3 first=g.State.ball.velocity;
             for(int i=0;i<20;i++)g.Step();
             Check(g.State.ball.mode!="flying" || V3.Dot(first.Normalized,g.State.ball.velocity.Normalized)<.999f,"Homing changes trajectory");
-            g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(-2,0,-1);b.position=new V3(-7,0,-1);
-            g.State.ball=new BallState{mode="flying",position=new V3(-2,1,-1),velocity=new V3(-28,0,0),thrower=1,target=2};
+            g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(-18.5f,0,8);b.position=new V3(-18.5f,0,3.6f);
+            g.State.ball=new BallState{mode="flying",position=new V3(-18.5f,1,7.8f),velocity=new V3(0,0,-28),thrower=1,target=2};
             for(int i=0;i<12;i++)g.Step();
             Check(g.State.ball.mode!="flying"&&b.hp==2,"Wall stops homing and shields opponent");
-            g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(0,0,-3);b.position=new V3(0,0,1);
+            g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,-3);b.position=new V3(11,0,1);
             g.Submit(2,new InputCommand{sequence=1,yaw=180,catchBall=true});
-            g.State.ball=new BallState{mode="flying",position=new V3(0,1,-1),velocity=new V3(0,0,20),thrower=1};
+            g.State.ball=new BallState{mode="flying",position=new V3(11,1,-1),velocity=new V3(0,0,20),thrower=1};
             for(int i=0;i<10;i++)g.Step();
             Check(g.State.ball.owner==2&&b.bonusLeft>0&&b.hp==2,"Catch transfers ownership and awards counter bonus");
             Check(b.catchCount==1&&b.catchSuccessCount==1&&b.catchLeft==0,"Completed catch remains observable after its short window is cleared");
@@ -57,44 +60,54 @@ internal static class SimulationTests
             Check(g.Player(1).feintCount==1&&g.Player(1).throwCount==0&&g.Player(1).fakeLeft==GameSimulation.ThrowSeconds,"Feint replicates a throw-length gesture without a projectile event");
             for(int i=0;i<30;i++)g.Step();
             Check(g.State.ball.mode=="held"&&g.State.ball.owner==1&&g.Player(1).fakeLeft==0&&g.Player(1).feintCount==1,"Feint finishes with the same held ball and one animation event");
+            g=Ready();g.State.ball=new BallState{mode="held",owner=1,holdLeft=10};g.Player(1).charging=true;g.Player(1).charge=.7f;
+            g.Submit(1,new InputCommand{sequence=1,fake=true,charge=true});g.Step();
+            Check(g.Player(1).feintCount==1&&g.Player(1).charging&&g.Player(1).charge>=.7f,"Feint keeps the throw charge (charge="+g.Player(1).charge+")");
             Check(!g.Submit(1,new InputCommand{sequence=2,moveX=float.NaN}),"Nonfinite movement rejected");
-            a=new PlayerState{position=new V3(-10,0,-4),grounded=true};
-            for(int i=0;i<90;i++)ArenaMap.Move(a,new V3(0,0,.08f),1f/60,false);
-            Check(a.position.y>2.3f,"West ramp reaches the elevated platform");
-            g=Ready();g.Player(2).hp=1;g.Player(1).position=new V3(0,0,-2);g.Player(2).position=new V3(0,0,1);
-            g.State.ball=new BallState{mode="flying",position=new V3(0,1,0),velocity=new V3(0,0,28),thrower=1};
+            a=new PlayerState{position=new V3(0,0,-9.5f),grounded=true};
+            for(int i=0;i<100;i++)ArenaMap.Move(a,new V3(0,0,.08f),1f/60,false);
+            Check(a.position.y>2.3f,"South ramp reaches the bridge");
+            g=Ready();g.Player(2).hp=1;g.Player(1).position=new V3(11,0,-2);g.Player(2).position=new V3(11,0,1);
+            g.State.ball=new BallState{mode="flying",position=new V3(11,1,0),velocity=new V3(0,0,28),thrower=1};
             for(int i=0;i<5;i++)g.Step();
             Check(g.State.phase=="roundOver"&&g.Player(1).wins==1,"KO advances authoritative round score");
             g.RemovePlayer(2);Check(g.State.phase=="waiting"&&g.State.players.Length==1,"Disconnect returns room to waiting");
-            g=Ready();g.Player(1).position=new V3(0,0,0);g.Player(2).position=new V3(0,0,-5);
+            g=Ready();g.Player(1).position=new V3(11,0,0);g.Player(2).position=new V3(11,0,-5);
             g.State.ball=new BallState{mode="held",owner=1,holdLeft=10};
-            g.Submit(1,new InputCommand{sequence=1,yaw=0,cameraPosition=new V3(0,1.5f,-4),throwBall=true});g.Step();
+            g.Submit(1,new InputCommand{sequence=1,yaw=0,cameraPosition=new V3(11,1.5f,-4),throwBall=true});g.Step();
             Check(g.State.ball.target==0&&Math.Abs(g.State.ball.velocity.x)<.001f,"Off-screen opponent does not acquire a lock");
             g=Ready();g.State.ball=new BallState{mode="held",owner=1,holdLeft=10};
             for(int i=1;i<80;i++){g.Submit(1,new InputCommand{sequence=i,charge=true});g.Step();}
             g.Submit(1,new InputCommand{sequence=81,throwBall=true});g.Step();
             Check(g.State.ball.power>.99f&&g.State.ball.velocity.Length>27.5f,"Charged release increases ball speed before free-flight drag");
-            g=Ready();g.Player(1).position=new V3(-2.8f,0,-1);
-            g.Submit(1,new InputCommand{sequence=1,moveX=-1,dash=true});for(int i=0;i<20;i++)g.Step();
-            Check(g.Player(1).position.x>=-3.081f,"Dash cannot cross a cover wall");
-            g=Ready();a=g.Player(1);a.position=new V3(0,0,-9);
+            g=Ready();g.Player(1).position=new V3(-18.5f,0,8);
+            g.Submit(1,new InputCommand{sequence=1,moveZ=-1,dash=true});for(int i=0;i<20;i++)g.Step();
+            Check(g.Player(1).position.z>=7.2f+ArenaMap.PlayerRadius-.01f,"Dash cannot cross a container wall");
+            g=Ready();a=g.Player(1);a.position=new V3(-4,0,-12);
             g.Submit(1,new InputCommand{sequence=1,moveX=1,dash=true});g.Step();
             Check(a.dashCount==1&&a.dashLeft>.37f&&a.dashDirection.x==1,"Roll direction and duration are replicated independently of aim");
             g.Submit(1,new InputCommand{sequence=2,yaw=180});for(int i=0;i<29;i++)g.Step();
-            Check(a.position.x>6.35f&&a.position.x<6.45f&&Math.Abs(a.position.z+9)<.01f,"Roll travels 6.4 metres and keeps its direction while the camera turns");
+            Check(a.position.x>2.35f&&a.position.x<2.45f&&Math.Abs(a.position.z+12)<.01f,"Roll travels 6.4 metres and keeps its direction while the camera turns");
             g=Ready();g.Submit(1,new InputCommand{sequence=1,moveX=1});for(int i=0;i<65;i++)g.Step();
             float stopped=g.Player(1).position.x;for(int i=0;i<30;i++)g.Step();
             Check(Math.Abs(g.Player(1).position.x-stopped)<.001f,"Stale input stops movement");
-            g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(0,0,0);b.position=new V3(0,0,3);
+            g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,0);b.position=new V3(11,0,3);
             g.State.ball=new BallState{mode="held",owner=1,holdLeft=10};
-            g.Submit(1,new InputCommand{sequence=1,moveZ=-1,yaw=0,throwBall=true,cameraPosition=new V3(0,1.5f,-4)});g.Step();
+            g.Submit(1,new InputCommand{sequence=1,moveZ=-1,yaw=0,throwBall=true,cameraPosition=new V3(11,1.5f,-4)});g.Step();
             Check(a.position.z<0&&a.yaw==0&&g.State.ball.velocity.z>0&&a.throwCount==1&&a.throwLeft>0,"Backpedal and forward throw are independent and replicated");
             Check(GameSimulation.MoveSpeed(0,false,new V3(0,0,-1))<GameSimulation.MoveSpeed(0,false,new V3(0,0,1)),"Backpedalling uses a controlled walking pace");
             Check(GameSimulation.MoveSpeed(0,false,new V3(0,0,1))==8&&GameSimulation.MoveSpeed(0,true,new V3(0,0,1))==6.8f,"Movement uses the moderated forward and charging speeds");
-            a=new PlayerState{position=new V3(0,0,10),grounded=true};
-            for(int i=0;i<90;i++)ArenaMap.Move(a,new V3(0,0,.08f),1f/60,false);
-            Check(a.position.y>2.3f,"North lookout is reachable by its ramp");
-            Check(ArenaMap.HitWall(new V3(20,1,0),new V3(23,1,0),ArenaMap.BallRadius,out _)&&ArenaMap.BallRadius==.35f,"Expanded boundary blocks the enlarged ball");
+            a=new PlayerState{position=new V3(0,0,9.5f),grounded=true};
+            for(int i=0;i<100;i++)ArenaMap.Move(a,new V3(0,0,-.08f),1f/60,false);
+            Check(a.position.y>2.3f,"North ramp reaches the bridge");
+            Check(ArenaMap.HitWall(new V3(22,1,-10),new V3(25,1,-10),ArenaMap.BallRadius,out _)&&ArenaMap.BallRadius==.35f,"Expanded boundary blocks the enlarged ball");
+            CheckNoStuckSpots();
+            CheckBallLeavesWallTops();
+            CheckPunch();
+            CheckGravityField();
+            CheckHoldTime();
+            CheckSmoothLock();
+            CheckDesignRules();
             Console.WriteLine("PASS: "+passed+" simulation checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
@@ -160,22 +173,22 @@ internal static class SimulationTests
     }
     static void CheckDirectionalCatch()
     {
-        foreach(var sample in new[]{(180f,0f,true),(140f,0f,true),(130f,0f,false),(90f,0f,false),(0f,0f,false),(180f,60f,false)})
+        foreach(var sample in new[]{(180f,0f,true),(130f,0f,true),(120f,0f,true),(110f,0f,false),(90f,0f,false),(0f,0f,false),(180f,60f,true),(180f,70f,false)})
         {
-            var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(0,0,-4);b.position=new V3(0,0,0);
-            g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(0,1.05f,-3),velocity=new V3(0,0,20)};
+            var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(11,0,-4);b.position=new V3(11,0,0);
+            g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-3),velocity=new V3(0,0,20)};
             g.Submit(2,new InputCommand{sequence=1,yaw=sample.Item1,pitch=sample.Item2,catchBall=true});
             for(int i=0;i<12;i++)g.Step();
             Check(sample.Item3?g.State.ball.owner==2&&b.hp==2:b.hp==1&&g.State.ball.owner!=2,"Catch cone yaw="+sample.Item1+" pitch="+sample.Item2+" allowed="+sample.Item3);
         }
-        var game=Ready();game.Player(1).position=new V3(0,0,-4);game.Player(2).position=new V3(0,0,0);
-        game.State.ball=new BallState{mode="flying",thrower=1,position=new V3(0,1.05f,-3),velocity=new V3(0,0,20)};
+        var game=Ready();game.Player(1).position=new V3(11,0,-4);game.Player(2).position=new V3(11,0,0);
+        game.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-3),velocity=new V3(0,0,20)};
         game.Submit(2,new InputCommand{sequence=1,yaw=180,catchBall=true});game.Step();
         game.Submit(2,new InputCommand{sequence=2,yaw=0});for(int i=0;i<12;i++)game.Step();
         Check(game.Player(2).hp==1,"Turning away after E invalidates the catch at contact");
-        game=Ready();game.Player(1).position=new V3(0,0,-4);game.Player(2).position=new V3(0,0,0);
+        game=Ready();game.Player(1).position=new V3(11,0,-4);game.Player(2).position=new V3(11,0,0);
         game.Submit(2,new InputCommand{sequence=1,yaw=180,catchBall=true});game.Step();
-        game.State.ball=new BallState{mode="flying",thrower=1,position=new V3(0,1.05f,-3),velocity=new V3(0,0,20)};
+        game.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-3),velocity=new V3(0,0,20)};
         for(int i=0;i<12;i++)game.Step();
         Check(game.Player(2).hp==1,"E pressed before an incoming ball is present does not arm a contact shield");
     }
@@ -220,12 +233,12 @@ internal static class SimulationTests
         {
             float direction=Math.Sign(ramp.endZ-ramp.startZ);
             var player=new PlayerState{position=new V3(ramp.x,0,ramp.startZ-direction*.5f),grounded=true};
-            float maxStep=0;bool grounded=true;
-            for(int i=0;i<75;i++)
+            float maxStep=0;bool grounded=true;int walk=(int)((Math.Abs(ramp.endZ-ramp.startZ)+1.5f)/.08f);
+            for(int i=0;i<walk;i++)
             {float before=player.position.y;ArenaMap.Move(player,new V3(0,0,direction*.08f),1f/60,false);maxStep=Math.Max(maxStep,Math.Abs(player.position.y-before));grounded&=player.grounded;}
             Check(Math.Abs(player.position.y-ramp.height)<.01f&&maxStep<.06f&&grounded,ramp.name+" climbs continuously onto its platform without a height jump (y="+player.position.y+", z="+player.position.z+", largest step="+maxStep+", grounded="+grounded+")");
             maxStep=0;grounded=true;
-            for(int i=0;i<75;i++)
+            for(int i=0;i<walk;i++)
             {float before=player.position.y;ArenaMap.Move(player,new V3(0,0,-direction*.08f),1f/60,false);maxStep=Math.Max(maxStep,Math.Abs(player.position.y-before));grounded&=player.grounded;}
             Check(player.position.y<.01f&&maxStep<.06f&&grounded,ramp.name+" descends continuously to ground");
             float z=ramp.startZ+(ramp.endZ-ramp.startZ)*.25f;
@@ -249,7 +262,186 @@ internal static class SimulationTests
         float restingHeight=level+ArenaMap.BallRadius*(float)Math.Sqrt(1+testRamp.Slope*testRamp.Slope);
         Check(game.State.ball.mode=="ground"&&Math.Abs(game.State.ball.position.y-restingHeight)<.01f,"A dropped ball rests on the actual ramp surface");
     }
+    static void CheckNoStuckSpots()
+    {
+        // The reported bug: leaving a ramp the wrong way left the player overlapping its side, and every move was cancelled.
+        foreach(var ramp in ArenaMap.Ramps)
+        {
+            float mid=(ramp.startZ+ramp.endZ)*.5f;
+            foreach(float dir in new[]{-1f,1f})
+            {
+                // Start already overlapping the tall side of the ramp, at ground level.
+                var p=new PlayerState{position=new V3(ramp.x+dir*(ramp.width*.5f+.2f),0,mid),grounded=true};
+                for(int i=0;i<10;i++)ArenaMap.Move(p,new V3(dir*.1f,0,0),1f/60,false);
+                Check(Math.Abs(p.position.x-ramp.x)>=ramp.width*.5f+ArenaMap.PlayerRadius-.01f,ramp.name+" side overlap is pushed out instead of trapping the player");
+                // Walk off the ramp sideways from the top surface and keep moving.
+                var q=new PlayerState{position=new V3(ramp.x,ramp.SurfaceHeight(mid),mid),grounded=true};
+                for(int i=0;i<60;i++)ArenaMap.Move(q,new V3(dir*.08f,0,0),1f/60,false);
+                Check(q.grounded&&q.position.y<.01f&&Math.Abs(q.position.x-ramp.x)>ramp.width*.5f+.4f,ramp.name+" can be left sideways without getting stuck");
+            }
+        }
+        // Brute force: drop a player on a grid over the whole court; from every reachable spot one of four directions must move it.
+        int stuck=0,samples=0;
+        for(float x=-23.4f;x<=23.4f;x+=.6f)for(float z=-23.4f;z<=23.4f;z+=.6f)
+        {
+            var p=new PlayerState{position=new V3(x,6,z),grounded=false};
+            for(int i=0;i<90;i++)ArenaMap.Move(p,new V3(),1f/60,false);
+            if(!p.grounded)continue;samples++;
+            bool free=false;
+            foreach(var d in new[]{new V3(.1f,0,0),new V3(-.1f,0,0),new V3(0,0,.1f),new V3(0,0,-.1f)})
+            {
+                var t=new PlayerState{position=p.position,grounded=true};
+                for(int i=0;i<5;i++)ArenaMap.Move(t,d,1f/60,false);
+                if((t.position-p.position).Length>.2f){free=true;break;}
+            }
+            if(!free)stuck++;
+        }
+        Check(samples>4000&&stuck==0,"No stuck spots across "+samples+" landing positions (stuck="+stuck+")");
+    }
+    static void CheckBallLeavesWallTops()
+    {
+        foreach(var box in ArenaMap.Boxes)
+        {
+            if(box.platform)continue;
+            var g=Ready();g.Player(1).position=new V3(-20,0,-20);g.Player(2).position=new V3(20,0,20);
+            g.State.ball=new BallState{mode="falling",position=new V3(box.center.x,box.Max.y+2,box.center.z)};
+            for(int i=0;i<150;i++)g.Step();
+            var ball=g.State.ball;
+            ArenaMap.BallFloor(ball.position.x,ball.position.z,ball.position.y+.01f,out bool standable,out _);
+            Check(ball.mode=="ground"&&standable&&ball.position.y<box.Max.y&&Math.Abs(ball.position.x)<ArenaMap.HalfSize-.4f&&Math.Abs(ball.position.z)<ArenaMap.HalfSize-.4f,
+                "Ball dropped on "+box.name+" ends on a surface players can reach (y="+ball.position.y+")");
+        }
+    }
+    static void CheckPunch()
+    {
+        var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(11,0,-8);b.position=new V3(11,0,-6.5f);
+        g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds};
+        g.Submit(1,new InputCommand{sequence=1,yaw=0,punch=true});g.Step();
+        Check(g.State.ball.mode=="falling"&&g.State.ball.owner==0&&b.stunLeft>0&&a.punchHitCount==1,"Punch knocks the ball out of the holder's hands and stuns them");
+        for(int i=0;i<60;i++)g.Step();
+        Check(g.State.ball.mode=="ground"||g.State.ball.owner==1,"Knocked ball lands as a pickup (mode="+g.State.ball.mode+" owner="+g.State.ball.owner+" z="+g.State.ball.position.z+" y="+g.State.ball.position.y+")");
+        g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,-8);b.position=new V3(11,0,-6.5f);
+        g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds};
+        g.Submit(1,new InputCommand{sequence=1,yaw=180,punch=true});g.Step();
+        Check(g.State.ball.owner==2&&a.punchCount==1&&a.punchHitCount==0,"Punch facing away misses");
+        g.Submit(1,new InputCommand{sequence=2,yaw=0,punch=true});g.Step();
+        Check(g.State.ball.owner==2,"Punch cooldown prevents spamming");
+        g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,-9);b.position=new V3(11,0,-5);
+        g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds};
+        g.Submit(1,new InputCommand{sequence=1,yaw=0,punch=true});g.Step();
+        Check(g.State.ball.owner==2,"Punch out of range misses");
+    }
+    static void CheckGravityField()
+    {
+        var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(-18.5f,0,8);b.position=new V3(-18.5f,0,3.6f);
+        g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds,position=b.position+new V3(0,1.25f,-.7f)};
+        g.Submit(1,new InputCommand{sequence=1,skill=true});g.Step();
+        Check(g.State.ball.mode=="pulled"&&g.State.fieldId==1&&g.State.fieldStole&&a.skillCooldown>9.9f,"Gravity field steals a held ball inside its radius, even behind a wall");
+        for(int i=0;i<30&&g.State.ball.mode=="pulled";i++)g.Step();
+        Check(g.State.ball.mode=="held"&&g.State.ball.owner==1&&g.State.ball.holdLeft>GameSimulation.HoldSeconds-.5f,"Stolen ball arrives in the caster's hands with a fresh hold timer (mode="+g.State.ball.mode+" owner="+g.State.ball.owner+" ball="+g.State.ball.position.x+","+g.State.ball.position.y+","+g.State.ball.position.z+" caster="+a.position.x+","+a.position.y+","+a.position.z+")");
+        g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,-12);b.position=new V3(11,0,0);
+        g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds};
+        g.Submit(1,new InputCommand{sequence=1,skill=true});g.Step();
+        Check(g.State.ball.owner==2&&g.State.fieldId==1&&!g.State.fieldStole,"Gravity field out of range still goes on cooldown but steals nothing");
+        g.Submit(1,new InputCommand{sequence=2,skill=true});g.Step();
+        Check(g.State.fieldId==1,"Gravity field cooldown blocks a second cast");
+    }
+    static void CheckHoldTime()
+    {
+        var g=Ready();var a=g.Player(1);a.position=new V3(11,0,-10);
+        g.State.ball=new BallState{mode="ground",position=new V3(11,.4f,-10)};g.Step();
+        Check(g.State.ball.owner==1&&Math.Abs(g.State.ball.holdLeft-5)<.05f,"Picked-up ball explodes after 5 seconds, not 10");
+        for(int i=0;i<300;i++)g.Step();
+        Check(a.hp==1&&g.State.ball.mode=="respawning","Ball held for 5 seconds explodes");
+    }
+    static void CheckSmoothLock()
+    {
+        // A dodging target: the ball must keep a smooth heading (no direction snap above 25 degrees per tick).
+        var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(0,6,-10);b.position=new V3(0,6,6);
+        g.State.ball=new BallState{mode="held",owner=1,holdLeft=5};
+        g.Submit(1,new InputCommand{sequence=1,yaw=30,throwBall=true,cameraPosition=new V3(-1.5f,7.5f,-14)});g.Step();
+        Check(g.State.ball.target==2&&V3.Dot(g.State.ball.velocity.Normalized,V3.Forward(30))>.98f,"Locked throw leaves along the look direction");
+        float worst=1;V3 last=g.State.ball.velocity.Normalized;
+        for(int i=0;i<90&&g.State.ball.mode=="flying";i++)
+        {
+            b.position=new V3((float)Math.Sin(i*.12f)*2.5f,6,6);a.position.y=b.position.y=6;a.verticalSpeed=b.verticalSpeed=0;g.Step();
+            if(g.State.ball.mode!="flying")break;
+            V3 now=g.State.ball.velocity.Normalized;worst=Math.Min(worst,V3.Dot(last,now));last=now;
+        }
+        Check(worst>(float)Math.Cos(25*Math.PI/180),"Lock-on follows a dodging target without sharp snaps (worst turn cos="+worst+")");
+    }
+    static void CheckTimedRoll()
+    {
+        // rollAt: seconds before impact the defender presses roll (-1 = never rolls).
+        foreach(var (rollAt,dodges) in new[]{(-1f,false),(.5f,false),(.4f,false),(.2f,true),(.1f,true)})
+        {
+            var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(11,0,-10);b.position=new V3(11,0,6);
+            g.State.ball=new BallState{mode="held",owner=1,holdLeft=5};
+            g.Submit(1,new InputCommand{sequence=1,yaw=0,throwBall=true,cameraPosition=new V3(11,1.6f,-13)});g.Step();
+            bool locked=g.State.ball.target==2;float speed=14+14*g.State.ball.power;bool rolled=false;
+            for(int i=0;i<150&&g.State.ball.mode=="flying";i++)
+            {
+                float left=(b.position+new V3(0,1,0)-g.State.ball.position).Length/speed;
+                if(!rolled&&rollAt>0&&left<=rollAt){rolled=true;g.Submit(2,new InputCommand{sequence=1,yaw=180,moveX=1,dash=true});}
+                g.Step();
+            }
+            bool hit=b.hp==1;
+            Check(locked&&hit!=dodges&&(b.dodgeCount==1)==(dodges),"Roll "+(rollAt<0?"never":rollAt+" s before impact")+(dodges?" dodges":" still gets hit")+" (hp="+b.hp+", dodges="+b.dodgeCount+")");
+        }
+    }
+    static void CheckFarRollTracked()
+    {
+        // 20 m throw on an open lane: rolling a full second early, then strafing, must not shake off the lock.
+        foreach(float dir in new[]{1f,-1f})
+        {
+            var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(-8,0,-12.5f);b.position=new V3(12,0,-12.5f);
+            g.State.ball=new BallState{mode="held",owner=1,holdLeft=5};
+            g.Submit(1,new InputCommand{sequence=1,yaw=90,throwBall=true,cameraPosition=new V3(-11,1.6f,-12.5f)});g.Step();
+            bool rolled=false;
+            for(int i=0;i<200&&g.State.ball.mode=="flying"&&b.hp==2;i++)
+            {
+                float left=(b.position+new V3(0,1,0)-g.State.ball.position).Length/14;
+                if(!rolled&&left<=1f){rolled=true;g.Submit(2,new InputCommand{sequence=1,yaw=270,moveZ=dir,dash=true});}
+                else if(rolled)g.Submit(2,new InputCommand{sequence=2+i,yaw=270,moveZ=dir});
+                g.Step();
+            }
+            Check(b.hp==1,"A far ball keeps tracking an early roll plus strafe (dir="+dir+")");
+        }
+    }
     static GameSimulation Ready(){var g=new GameSimulation(42);g.AddPlayer(1,"CYAN");g.AddPlayer(2,"CORAL");for(int i=0;i<182;i++)g.Step();return g;}
+    // The v4 map is built on these movement facts (ArtSource/MapDesign/arena-v4-measured.png).
+    static void CheckDesignRules()
+    {
+        // Jump reach: a running jump lands on a 1.4 m half wall but never on the 2.4 m bridge.
+        bool onHalfWall=false;
+        for(float start=-12;start<-8;start+=.1f)
+        {
+            var p=new PlayerState{position=new V3(-5,0,start),grounded=true};
+            for(int i=0;i<60&&!onHalfWall;i++){ArenaMap.Move(p,new V3(0,0,8f/60),1f/60,i==0);onHalfWall=p.grounded&&Math.Abs(p.position.y-1.4f)<.01f;}
+            if(onHalfWall)break;
+        }
+        Check(onHalfWall,"A running jump lands on a 1.4 m half wall");
+        float highest=0;
+        for(float start=-6;start<-2.5f;start+=.1f)
+        {
+            var p=new PlayerState{position=new V3(-6,0,start),grounded=true};
+            for(int i=0;i<60;i++){ArenaMap.Move(p,new V3(0,0,8f/60),1f/60,i==0);if(p.grounded)highest=Math.Max(highest,p.position.y);}
+        }
+        Check(highest<.01f,"No jump reaches the 2.4 m bridge: only the ramps lead up (highest landing="+highest+")");
+        // Lock-on: the throw line runs from hand 1.35 m to chest 1.05 m, so a 1.4 m half wall breaks it.
+        var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(-5,0,-9);b.position=new V3(-5,0,-4.5f);
+        g.State.ball=new BallState{mode="held",owner=1,holdLeft=5};
+        g.Submit(1,new InputCommand{sequence=1,yaw=0,throwBall=true,cameraPosition=new V3(-4.4f,1.75f,-13.2f)});g.Step();
+        Check(g.State.ball.target==0,"A 1.4 m half wall blocks lock-on");
+        V3 spawnA=ArenaMap.Spawn(1),spawnB=ArenaMap.Spawn(2);
+        Check(!ArenaMap.Clear(spawnA+new V3(0,1.35f,0),spawnB+new V3(0,1.05f,0))&&!ArenaMap.Clear(spawnB+new V3(0,1.35f,0),spawnA+new V3(0,1.05f,0)),"The two spawns cannot see each other");
+        // Every ball spawn rests on something players can reach.
+        foreach(var spawn in ArenaMap.BallSpawns)
+        {
+            float floor=ArenaMap.BallFloor(spawn.x,spawn.z,spawn.y,out bool standable,out _);
+            Check(standable&&Math.Abs(floor-(spawn.y-.05f))<.06f,"Ball spawn ("+spawn.x+","+spawn.z+") sits on a reachable surface");
+        }
+    }
     static void Check(bool ok,string message){if(!ok)throw new Exception("FAIL: "+message);passed++;Console.WriteLine("PASS "+message);}
 }
 
@@ -341,5 +533,37 @@ internal static class LanSmokeTest
             }
             throw new Exception("LAN discovery condition timed out");
         }
+    }
+}
+
+// Measures how evenly snapshots arrive (target: every 50 ms = 20 Hz), with and without the 1 ms Windows timer.
+internal static class TimingTest
+{
+    internal static async Task<int> Run()
+    {
+        foreach(bool fine in new[]{false,true})
+        {
+            using var timer=fine?HighResolutionTimer.Begin():null;
+            var probe=new TcpListener(IPAddress.Loopback,0);probe.Start();int port=((IPEndPoint)probe.LocalEndpoint).Port;probe.Stop();
+            using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            Task server=new DodgeballServer(port).Run(stop.Token);
+            using var client=new TcpClient();await client.ConnectAsync(IPAddress.Loopback,port);
+            var clock=System.Diagnostics.Stopwatch.StartNew();var gaps=new List<double>();double last=-1;int lastTick=0,skipped=0;
+            for(int i=0;i<120;i++)
+            {
+                if(i%10==0)await client.GetStream().WriteAsync(WireProtocol.Frame(JsonSerializer.Serialize(new Packet{type="input",input=new InputCommand{sequence=i+1}},DodgeballServer.Json)));
+                string text=await WireProtocol.ReadAsync(client.GetStream(),stop.Token);
+                var packet=JsonSerializer.Deserialize<Packet>(text,DodgeballServer.Json);
+                double now=clock.Elapsed.TotalMilliseconds;
+                if(last>=0){gaps.Add(now-last);if(packet.world.tick-lastTick!=3)skipped++;}
+                last=now;lastTick=packet.world.tick;
+            }
+            stop.Cancel();await server;
+            double mean=gaps.Average(),sd=Math.Sqrt(gaps.Average(g=>(g-mean)*(g-mean)));
+            var match=new GameSimulation(1);match.AddPlayer(1,"CYAN");match.AddPlayer(2,"CORAL");var sample=new Packet{type="state",localId=1,world=match.State};
+            int bytes=Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(sample,DodgeballServer.Json));
+            Console.WriteLine((fine?"1 ms timer ON ":"default timer ")+$"| snapshot gap mean {mean:0.0} ms, jitter(sd) {sd:0.0} ms, min {gaps.Min():0.0}, max {gaps.Max():0.0}, gaps not exactly 3 ticks: {skipped}/{gaps.Count}, snapshot JSON {bytes} bytes");
+        }
+        return 0;
     }
 }

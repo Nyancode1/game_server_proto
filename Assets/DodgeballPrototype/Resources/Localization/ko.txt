@@ -1,0 +1,133 @@
+# P90 한국어 (기본 언어). 형식: 키=값  /  \n 은 줄바꿈  /  {0} 은 숫자나 이름이 들어가는 자리
+# 게임 제목 "P90" 은 번역하지 않습니다.
+
+title.subtitle=1대1 커브볼 피구
+title.tagline=휘어지는 공을 읽고, 잡고, 되돌려라.
+
+menu.play=게임 시작
+menu.settings=설정
+menu.quit=게임 종료
+
+common.back=뒤로
+common.select=선택
+common.save=저장
+common.cancel=취소
+
+profile.rename=이름 변경
+rename.title=이름 변경
+rename.desc=상대에게 보이는 이름이에요. (최대 16자)
+rename.placeholder=이름 입력
+
+find.title=게임 찾기
+find.create.title=방 만들기
+find.create.desc=방을 열면 방 코드가 생겨요.\n친구에게 코드만 알려주면 바로 들어와요.
+find.create.button=방 만들기
+find.code.title=코드로 참가
+find.code.desc=친구가 알려준 방 코드를 입력하세요.
+find.code.placeholder=방 코드  예) K7Q2-9XMA
+find.code.button=참가하기
+find.rooms.title=근처 방
+find.rooms.desc=같은 와이파이에 열린 방이 자동으로 표시돼요.
+find.rooms.refresh=새로고침
+find.rooms.empty=아직 열린 방이 없어요
+find.rooms.emptyHint=친구가 방을 만들면 여기에 나타나요.
+find.rooms.footer=방이 안 보이면 친구에게 방 코드를 받아 "코드로 참가"에 입력하세요.
+
+room.name={0}의 방
+room.players={0} / 2명
+room.open=참가 가능
+room.full=가득 참
+room.join=참가
+
+busy.creating=방을 만드는 중…
+busy.joining=방에 들어가는 중…
+
+lobby.waiting=상대를 기다리는 중…
+lobby.host=나 · 호스트
+lobby.you=나
+lobby.empty=빈 자리
+lobby.emptySub=참가 대기 중
+lobby.code=방 코드
+lobby.codeDesc=친구에게 이 코드를 알려주세요. 다른 와이파이에서도 들어올 수 있어요.
+lobby.codeLan=공유기가 외부 연결을 막고 있어요. 이 코드는 같은 와이파이에서만 쓸 수 있어요.
+lobby.codePending=코드를 만드는 중…
+lobby.copy=복사
+lobby.copied=복사됨
+lobby.lanHint=같은 와이파이의 친구에게는 "근처 방"에도 자동으로 보여요.
+lobby.close=방 닫기
+
+pause.title=일시정지
+pause.resume=계속하기
+pause.leave=방 나가기
+pause.hint=게임으로 돌아가기
+
+settings.title=설정
+settings.saved=바뀐 설정은 바로 적용되고 저장돼요.
+settings.tab.display=화면
+settings.tab.sound=사운드
+settings.tab.controls=조작
+settings.tab.language=언어
+settings.windowMode=창 모드
+settings.resolution=해상도
+settings.frameLimit=프레임 제한
+settings.unlimited=무제한
+settings.vsyncLocked=수직 동기화 사용 중
+settings.vsync=수직 동기화
+settings.master=전체 음량
+settings.music=배경음악
+settings.effects=효과음
+settings.sensitivity=마우스 감도
+settings.language=언어
+settings.languageDesc=메뉴와 게임 화면의 글자가 바뀌어요.
+window.0=전체 화면
+window.1=테두리 없는 창
+window.2=창 모드
+
+controls.keys=조작 키
+controls.move=이동
+controls.jump=점프
+controls.roll=구르기
+controls.catch=잡기
+controls.throw=던지기 (누르고 있으면 파워 충전)
+controls.punch=펀치 (공이 없을 때)
+controls.feint=페이크
+controls.field=중력장
+controls.menu=메뉴
+key.lmb=좌클릭
+key.rmb=우클릭
+key.space=스페이스
+
+hud.round={0}라운드 · 2승 선취
+hud.countdown={0}라운드
+hud.go=시작!
+hud.power=파워
+hud.throwWithin={0}초 안에 던지세요
+hud.bomb=연장전 · 폭탄 공
+hud.lock=락온
+hud.ball=공 {0}m
+hud.ballBehind=뒤쪽 · 공 {0}m
+hud.delay=연결이 불안정해요
+hud.menu=메뉴
+hud.roundWin=라운드 승리!
+hud.roundLose=라운드 패배
+hud.roundEnd=라운드 종료
+hud.matchWin=최종 승리!
+hud.matchLose=최종 패배
+hud.dodged=회피 성공!
+hud.perfectCatch=퍼펙트 캐치! 바로 반격하세요
+hud.punchHit=펀치 적중! 공을 떨어뜨렸어요
+hud.rival=상대
+
+ability.roll=구르기
+ability.catch=잡기
+ability.punch=펀치
+ability.throw=던지기
+ability.field=중력장
+ability.on=ON
+
+error.connect=방에 들어가지 못했어요. 코드와 네트워크를 확인하세요.
+error.lost=방이 닫혔거나 연결이 끊겼어요.
+error.full=방이 가득 찼어요.
+error.create=방을 만들지 못했어요. 이 PC에 이미 방이 열려 있는지 확인하세요.
+error.server=게임 서버 파일이 없어요. 게임을 다시 설치해 주세요.
+error.code=방 코드가 올바르지 않아요. 다시 확인해 주세요.

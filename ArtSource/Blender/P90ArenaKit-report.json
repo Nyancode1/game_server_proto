@@ -1,0 +1,110 @@
+{
+  "Wall": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\Wall.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 444
+  },
+  "Tower": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\Tower.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 672
+  },
+  "Platform": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\Platform.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 708
+  },
+  "Barricade": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\Barricade.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 360
+  },
+  "Container": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\Container.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 564
+  },
+  "Crate": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\Crate.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 648
+  },
+  "FountainRim": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\FountainRim.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 240
+  },
+  "Statue": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\Statue.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 444
+  },
+  "LampPost": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\LampPost.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 156
+  },
+  "Bench": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\Bench.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 456
+  },
+  "Bridge": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\Bridge.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 504
+  },
+  "HalfWall": {
+    "fbx": "C:\\Dev\\Unity\\Unity Projects\\game_server_proto\\Assets\\DodgeballPrototype\\Resources\\ArenaKit\\HalfWall.fbx",
+    "dimensions": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "triangles": 348
+  }
+}

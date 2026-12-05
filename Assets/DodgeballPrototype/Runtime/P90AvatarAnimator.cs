@@ -11,13 +11,14 @@ namespace DodgeballPrototype
         public float UpperTwist {get;private set;}
         public bool IsRolling {get;private set;}
         Transform spine,chest;Vector3 previous;
-        bool initialized,turning;string baseState="",upperState="";
-        int lastThrow,lastDash,lastCatch,lastCatchSuccess,lastFeint;
-        float aimYaw,aimPitch,upperWeight,rollYaw,rollElapsed,throwElapsed=10,catchElapsed=10;
+        bool initialized,turning,hasPunchState;string baseState="",upperState="";
+        int lastThrow,lastDash,lastCatch,lastCatchSuccess,lastFeint,lastPunch;
+        float aimYaw,aimPitch,upperWeight,rollYaw,rollElapsed,throwElapsed=10,catchElapsed=10,punchElapsed=10;
         const float CatchMotionSeconds=.57f;
         void Awake()
         {
             Animator=GetComponent<Animator>();Animator.applyRootMotion=false;Animator.cullingMode=AnimatorCullingMode.AlwaysAnimate;
+            hasPunchState=Animator.runtimeAnimatorController!=null&&Animator.HasState(1,Animator.StringToHash("Punch"));
             foreach(var bone in GetComponentsInChildren<Transform>())
             {if(bone.name=="BallGrip")Grip=bone;if(bone.name=="Spine")spine=bone;if(bone.name=="Chest")chest=bone;}
         }
@@ -30,12 +31,12 @@ namespace DodgeballPrototype
             if(!initialized)
             {
                 PelvisYaw=aimYaw;lastThrow=player.throwCount;lastFeint=player.feintCount;
-                lastCatch=player.catchCount;lastCatchSuccess=player.catchSuccessCount;lastDash=player.dashCount-1;
+                lastCatch=player.catchCount;lastCatchSuccess=player.catchSuccessCount;lastDash=player.dashCount-1;lastPunch=player.punchCount;
                 throwElapsed=player.throwLeft>0||player.fakeLeft>0?GameSimulation.ThrowSeconds-Mathf.Max(player.throwLeft,player.fakeLeft):10;
                 catchElapsed=player.catchLeft>0?GameSimulation.CatchSeconds-player.catchLeft:10;
                 initialized=true;
             }
-            rollElapsed+=dt;throwElapsed+=dt;catchElapsed+=dt;
+            rollElapsed+=dt;throwElapsed+=dt;catchElapsed+=dt;punchElapsed+=dt;
             if(player.dashLeft>0&&lastDash!=player.dashCount)
             {
                 Vector3 dash=ArenaView.ToUnity(player.dashDirection);if(dash.sqrMagnitude<.1f)dash=facing*Vector3.forward;
@@ -51,12 +52,14 @@ namespace DodgeballPrototype
             }
             else
             {
-                bool backwards=false;
+                bool backwards=false;float heading=0;
                 if(speed>.25f)
                 {
                     float movementYaw=Mathf.Atan2(velocity.x,velocity.z)*Mathf.Rad2Deg;
                     float relative=Mathf.DeltaAngle(aimYaw,movementYaw);
                     backwards=Mathf.Abs(relative)>105;
+                    // 0 = straight ahead (Sprint), 1 = full strafe (Run), 2 = backpedal.
+                    heading=backwards?2:Mathf.Clamp01((Mathf.Abs(relative)-15)/55);
                     if(backwards)relative=Mathf.DeltaAngle(0,relative-Mathf.Sign(relative)*180);
                     PelvisYaw=Mathf.MoveTowardsAngle(PelvisYaw,aimYaw+Mathf.Clamp(relative*.8f,-70,70),480*dt);turning=false;
                 }
@@ -66,7 +69,7 @@ namespace DodgeballPrototype
                     if(turning){PelvisYaw=Mathf.MoveTowardsAngle(PelvisYaw,aimYaw,250*dt);if(Mathf.Abs(Mathf.DeltaAngle(PelvisYaw,aimYaw))<3)turning=false;}
                 }
                 Animator.SetFloat("Speed",player.grounded?Mathf.Clamp01(speed/2.5f):.1f,.06f,dt);
-                Animator.SetFloat("Backwards",backwards?1:0,.08f,dt);
+                Animator.SetFloat("Backwards",heading,.1f,dt);
                 Animator.SetFloat("CycleSpeed",Mathf.Lerp(1,1.4f,Mathf.Clamp01(speed/8)));
                 if(baseState!="Locomotion"){Animator.CrossFadeInFixedTime("Locomotion",.055f,0);baseState="Locomotion";}
                 UpperTwist=Mathf.Clamp(Mathf.DeltaAngle(PelvisYaw,aimYaw),-80,80);
@@ -77,13 +80,18 @@ namespace DodgeballPrototype
             if(newThrow)throwElapsed=Mathf.Max(0,GameSimulation.ThrowSeconds-Mathf.Max(player.throwLeft,player.fakeLeft));
             if(lastCatch!=player.catchCount)catchElapsed=Mathf.Max(0,GameSimulation.CatchSeconds-player.catchLeft);
             if(lastCatchSuccess!=player.catchSuccessCount)catchElapsed=CatchMotionSeconds*.50f;
-            lastThrow=player.throwCount;lastFeint=player.feintCount;lastCatch=player.catchCount;lastCatchSuccess=player.catchSuccessCount;
+            bool newPunch=lastPunch!=player.punchCount;
+            if(newPunch)punchElapsed=Mathf.Max(0,GameSimulation.PunchSeconds-player.punchLeft);
+            lastThrow=player.throwCount;lastFeint=player.feintCount;lastCatch=player.catchCount;lastCatchSuccess=player.catchSuccessCount;lastPunch=player.punchCount;
+            bool punching=punchElapsed<GameSimulation.PunchSeconds;
             bool releasing=throwElapsed<GameSimulation.ThrowSeconds,catching=catchElapsed<CatchMotionSeconds;
             // Feint deliberately uses the exact throw clip and timing; only the server retains the ball.
-            string upper=releasing?"Throw":catching?"Catch":holding?(player.charging?"Charge":"Hold"):"Empty";
-            float phase=releasing?throwElapsed/GameSimulation.ThrowSeconds:catching?catchElapsed/CatchMotionSeconds:player.charge;
+            // Punch has its own Blender clip (add_p90_punch.py). Until the Unity import menu adds the state, reuse Throw.
+            string punchState=hasPunchState?"Punch":"Throw";
+            string upper=punching?punchState:releasing?"Throw":catching?"Catch":holding?(player.charging?"Charge":"Hold"):"Empty";
+            float phase=punching?(hasPunchState?punchElapsed/GameSimulation.PunchSeconds:.25f+.5f*punchElapsed/GameSimulation.PunchSeconds):releasing?throwElapsed/GameSimulation.ThrowSeconds:catching?catchElapsed/CatchMotionSeconds:player.charge;
             Animator.SetFloat("UpperTime",Mathf.Clamp01(phase));
-            if(upper!=upperState||newThrow)
+            if(upper!=upperState||newThrow||newPunch)
             {Animator.CrossFadeInFixedTime(upper,releasing?.025f:.07f,1);upperState=upper;}
             upperWeight=IsRolling?0:Mathf.MoveTowards(upperWeight,upper=="Empty"?0:1,dt*18);
             Animator.SetLayerWeight(1,upperWeight);

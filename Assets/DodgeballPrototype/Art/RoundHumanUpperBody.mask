@@ -209,3 +209,103 @@ AvatarMask:
     m_Weight: 0
   - m_Path: RoundHuman_SphericalHead
     m_Weight: 0
+  - m_Path: 
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Neck
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Neck/Head
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.L
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.L/UpperArm.L
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.L/UpperArm.L/Forearm.L
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.L/UpperArm.L/Forearm.L/Hand.L
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R/UpperArm.R
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R/UpperArm.R/Forearm.R
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R/UpperArm.R/Forearm.R/Hand.R
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R/UpperArm.R/Forearm.R/Hand.R/BallGrip
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.L
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.L/Shin.L
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.L/Shin.L/Foot.L
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.R
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.R/Shin.R
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.R/Shin.R/Foot.R
+    m_Weight: 0
+  - m_Path: RoundHuman_SeamlessBody
+    m_Weight: 0
+  - m_Path: RoundHuman_SphericalHead
+    m_Weight: 0
+  - m_Path: 
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Neck
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Neck/Head
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.L
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.L/UpperArm.L
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.L/UpperArm.L/Forearm.L
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.L/UpperArm.L/Forearm.L/Hand.L
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R/UpperArm.R
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R/UpperArm.R/Forearm.R
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R/UpperArm.R/Forearm.R/Hand.R
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Spine/Chest/Shoulder.R/UpperArm.R/Forearm.R/Hand.R/BallGrip
+    m_Weight: 1
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.L
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.L/Shin.L
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.L/Shin.L/Foot.L
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.R
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.R/Shin.R
+    m_Weight: 0
+  - m_Path: P90RoundHumanRig/Root/Hips/Thigh.R/Shin.R/Foot.R
+    m_Weight: 0
+  - m_Path: RoundHuman_SeamlessBody
+    m_Weight: 0
+  - m_Path: RoundHuman_SphericalHead
+    m_Weight: 0

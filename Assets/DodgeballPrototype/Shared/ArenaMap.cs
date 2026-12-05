@@ -30,46 +30,60 @@ namespace DodgeballPrototype
     // The visible Unity arena and the independent socket server use the same collision geometry.
     public static class ArenaMap
     {
-        public const float PlayerRadius = .42f, PlayerHeight = 1.8f, BallRadius = .35f, HalfSize=22f;
+        public const float PlayerRadius = .42f, PlayerHeight = 1.8f, BallRadius = .35f, HalfSize=24f;
+        // Feet may climb this much without jumping. Anything taller is a wall for walking.
+        public const float StepHeight = .5f;
+        // Arena v4 (ArtSource/MapDesign/arena-v4-measured.png), built from the movement numbers:
+        //   walk 8 m/s, roll 6.4 m, jump apex 1.39 m -> a jump lands on tops up to 1.85 m.
+        //   Half walls are 1.4 m: above the lock-on line (hand 1.35 m -> chest 1.05 m) yet jumpable.
+        //   High ground is 2.4 m: out of jump reach, so only the ramps lead up. Walls are 2.6 m+.
+        // Mirror-symmetric north/south, so both teams get the same map. West = container yard
+        // (short sightlines), east = open fountain plaza (long sightlines), centre = raised bridge.
+        // Box names pick the Blender kit model the client draws (ArenaView.Kit).
+        // platform=true: people stand on it and a ball may rest on it; false: a ball rolls off.
+        static ArenaBox B(string name,float x,float z,float sx,float sz,float h,bool platform)
+        {return new ArenaBox(name,new V3(x,h*.5f,z),new V3(sx,h,sz),platform);}
         public static readonly ArenaBox[] Boxes = {
             new ArenaBox("North boundary", new V3(0, 2, HalfSize), new V3(HalfSize*2+1, 4, 1)),
             new ArenaBox("South boundary", new V3(0, 2, -HalfSize), new V3(HalfSize*2+1, 4, 1)),
             new ArenaBox("West boundary", new V3(-HalfSize, 2, 0), new V3(1, 4, HalfSize*2-1)),
             new ArenaBox("East boundary", new V3(HalfSize, 2, 0), new V3(1, 4, HalfSize*2-1)),
-            new ArenaBox("West cover", new V3(-4, 1.5f, -1), new V3(1, 3, 5)),
-            new ArenaBox("East cover", new V3(4, 1.5f, 1), new V3(1, 3, 5)),
-            new ArenaBox("North cover", new V3(-.5f, 1.2f, 6), new V3(4, 2.4f, 1)),
-            new ArenaBox("South cover", new V3(.5f, 1.2f, -6), new V3(4, 2.4f, 1)),
-            new ArenaBox("West platform", new V3(-10, 1.2f, 3), new V3(5, 2.4f, 5), true),
-            new ArenaBox("East platform", new V3(10, 1.2f, -3), new V3(5, 2.4f, 5), true),
-            new ArenaBox("North lookout",new V3(0,1.2f,17),new V3(8,2.4f,4),true),
-            new ArenaBox("South lookout",new V3(0,1.2f,-17),new V3(8,2.4f,4),true),
-            new ArenaBox("West low barricade",new V3(-16,.5f,-10),new V3(5,1,1.25f),true),
-            new ArenaBox("East low barricade",new V3(16,.5f,10),new V3(5,1,1.25f),true),
-            new ArenaBox("West tower",new V3(-16,2,10),new V3(2.2f,4,2.2f)),
-            new ArenaBox("East tower",new V3(16,2,-10),new V3(2.2f,4,2.2f)),
-            new ArenaBox("West chicane",new V3(-18,1.6f,0),new V3(1.2f,3.2f,6)),
-            new ArenaBox("West chicane arm",new V3(-16,1.6f,3),new V3(5.2f,3.2f,1.2f)),
-            new ArenaBox("East chicane",new V3(18,1.6f,0),new V3(1.2f,3.2f,6)),
-            new ArenaBox("East chicane arm",new V3(16,1.6f,-3),new V3(5.2f,3.2f,1.2f)),
-            new ArenaBox("South jump block",new V3(-7,.45f,-16),new V3(2,.9f,2),true),
-            new ArenaBox("South jump stack",new V3(-9,.9f,-18),new V3(2,1.8f,2),true),
-            new ArenaBox("North jump block",new V3(7,.45f,16),new V3(2,.9f,2),true),
-            new ArenaBox("North jump stack",new V3(9,.9f,18),new V3(2,1.8f,2),true)
+            // Team bases: spawn on a 0.9 m balcony, one walkable step down, half walls in front.
+            B("South base balcony",0,-21.5f,12,4,.9f,true),   B("North base balcony",0,21.5f,12,4,.9f,true),
+            B("South base step",0,-18.75f,4,1.5f,.45f,true),  B("North base step",0,18.75f,4,1.5f,.45f,true),
+            B("South base half wall W",-6,-16.5f,4,1,1.4f,true), B("South base half wall E",6,-16.5f,4,1,1.4f,true),
+            B("North base half wall W",-6,16.5f,4,1,1.4f,true),  B("North base half wall E",6,16.5f,4,1,1.4f,true),
+            B("South base side wall W",-14,-19,1,5,2.6f,false), B("South base side wall E",14,-19,1,5,2.6f,false),
+            B("North base side wall W",-14,19,1,5,2.6f,false),  B("North base side wall E",14,19,1,5,2.6f,false),
+            // Centre: an 18 m bridge (2.4 m) you cannot walk under; ramps face each team.
+            B("Center bridge",0,0,18,4,2.4f,true),
+            B("South mid half wall W",-5,-7,3,1,1.4f,true), B("South mid half wall E",5,-7,3,1,1.4f,true),
+            B("North mid half wall W",-5,7,3,1,1.4f,true),  B("North mid half wall E",5,7,3,1,1.4f,true),
+            // West: container yard. 2.6 m containers make alleys (narrowest 1.8 m); crates block lock-on.
+            B("South container A",-18.5f,-6,6,2.4f,2.6f,false),  B("North container A",-18.5f,6,6,2.4f,2.6f,false),
+            B("South container B",-12.5f,-10.5f,2.4f,6,2.6f,false), B("North container B",-12.5f,10.5f,2.4f,6,2.6f,false),
+            B("South container C",-18.5f,-12.5f,6,2.4f,2.6f,false), B("North container C",-18.5f,12.5f,6,2.4f,2.6f,false),
+            B("South crate",-18.5f,-9.25f,1.4f,1.4f,1.4f,true), B("North crate",-18.5f,9.25f,1.4f,1.4f,1.4f,true),
+            B("Yard crate step low",-11,0,2,2.4f,.45f,true), B("Yard crate step high",-13,0,2,2.4f,.9f,true),
+            B("Yard lookout deck",-17,0,6,4,1.35f,true),
+            // East: open fountain plaza. The 1 m rim does not stop lock-on; the 3 m statue does.
+            B("Fountain rim S",17,-3,6,.8f,1,true), B("Fountain rim N",17,3,6,.8f,1,true),
+            B("Fountain rim W",14.4f,0,.8f,5.2f,1,true), B("Fountain rim E",19.6f,0,.8f,5.2f,1,true),
+            B("Fountain statue",17,0,1.4f,1.4f,3,false),
+            B("South lamp post",13,-10,.8f,.8f,4,false), B("North lamp post",13,10,.8f,.8f,4,false),
+            B("South bench",20,-11.5f,3,1,.45f,true), B("North bench",20,11.5f,3,1,.45f,true)
         };
         public static readonly ArenaRamp[] Ramps = {
-            new ArenaRamp("West ramp",-10,-4,.5f,3,2.4f),
-            new ArenaRamp("East ramp",10,4,-.5f,3,2.4f),
-            new ArenaRamp("North ramp",0,10.5f,15,3,2.4f),
-            new ArenaRamp("South ramp",0,-10.5f,-15,3,2.4f)
+            new ArenaRamp("South bridge ramp",0,-9,-2,4,2.4f),
+            new ArenaRamp("North bridge ramp",0,9,2,4,2.4f)
         };
         public static readonly V3[] BallSpawns = {
-            new V3(0,BallRadius+.05f,0), new V3(-7,BallRadius+.05f,-6), new V3(7,BallRadius+.05f,6),
-            new V3(-10,2.4f+BallRadius+.05f,3), new V3(10,2.4f+BallRadius+.05f,-3),
-            new V3(0,2.4f+BallRadius+.05f,17),new V3(0,2.4f+BallRadius+.05f,-17),
-            new V3(-18,BallRadius+.05f,-16),new V3(18,BallRadius+.05f,16)
+            new V3(0,2.4f+BallRadius+.05f,.6f), new V3(-17,1.35f+BallRadius+.05f,.8f), new V3(21.5f,BallRadius+.05f,0),
+            new V3(-20.5f,BallRadius+.05f,-9.25f), new V3(-20.5f,BallRadius+.05f,9.25f),
+            new V3(12,BallRadius+.05f,-5), new V3(12,BallRadius+.05f,5)
         };
-        public static V3 Spawn(int id) { return new V3(id == 1 ? -12 : 12, 0, id == 1 ? -18 : 18); }
+        // Each team starts on its own balcony (0.9 m), facing the centre.
+        public static V3 Spawn(int id) { return new V3(0, .9f, id == 1 ? -21.5f : 21.5f); }
 
         public static bool SegmentBox(V3 from, V3 to, V3 min, V3 max, out float t)
         {
@@ -119,72 +133,112 @@ namespace DodgeballPrototype
             t=enter;return enter<=exit;
         }
 
+        // Player movement = circle (radius PlayerRadius) on the XZ plane + feet height.
+        // An obstacle is solid only if its top is more than StepHeight above the feet.
+        // Solids PUSH the circle out along the shortest direction (slide), instead of
+        // cancelling the move. The old "cancel the move" rule froze a player who ended a
+        // frame overlapping a ramp side: every direction, including "away", was cancelled.
         public static void Move(PlayerState p, V3 horizontal, float dt, bool jump)
         {
             if (jump && p.grounded) { p.verticalSpeed=8; p.grounded=false; }
             int steps=Math.Max(1,(int)Math.Ceiling(horizontal.Length/.18f));
             V3 step=horizontal/steps;
-            for(int s=0;s<steps;s++)
-            {
-                V3 next=p.position+new V3(step.x,0,0);
-                ResolveHorizontal(p,ref next); p.position=next;
-                next=p.position+new V3(0,0,step.z);
-                ResolveHorizontal(p,ref next); p.position=next;
-            }
+            V3 pos=p.position;
+            if(steps==1&&horizontal.Length<.00001f)PushOut(ref pos);   // standing still still escapes overlaps
+            for(int s=0;s<steps;s++){pos=pos+step;PushOut(ref pos);}
+            p.position.x=pos.x;p.position.z=pos.z;
+
             float oldY=p.position.y;
-            p.verticalSpeed-=22*dt;
-            float newY=oldY+p.verticalSpeed*dt;
-            float support=0;
-            foreach(ArenaBox box in Boxes)
+            float ground=GroundUnder(p.position.x,p.position.z,oldY);
+            float newY;
+            if(p.grounded&&p.verticalSpeed<=0&&ground>=oldY-StepHeight&&ground<=oldY+StepHeight)
+            { newY=ground; p.verticalSpeed=0; p.grounded=true; }          // walk along slopes and steps
+            else
             {
-                V3 a=box.Min,b=box.Max;
-                bool overlap=p.position.x+PlayerRadius>a.x && p.position.x-PlayerRadius<b.x &&
-                    p.position.z+PlayerRadius>a.z && p.position.z-PlayerRadius<b.z;
-                if(!overlap) continue;
-                if(oldY>=b.y-.02f && newY<=b.y) support=Math.Max(support,b.y);
-                if(p.verticalSpeed>0 && oldY+PlayerHeight<=a.y && newY+PlayerHeight>=a.y)
-                {newY=a.y-PlayerHeight;p.verticalSpeed=0;}
+                p.verticalSpeed-=22*dt;
+                newY=oldY+p.verticalSpeed*dt;
+                if(p.verticalSpeed<=0&&newY<=ground){ newY=ground; p.verticalSpeed=0; p.grounded=true; }
+                else p.grounded=false;
             }
-            foreach(var ramp in Ramps)
-            {
-                if(!ramp.Contains(p.position.x,p.position.z))continue;
-                float top=ramp.SurfaceHeight(p.position.z);
-                if(oldY>=top-.02f&&newY<=top)support=Math.Max(support,top);
-            }
-            if(newY<=support) { newY=support; p.verticalSpeed=0; p.grounded=true; }
-            else p.grounded=false;
             p.position.y=newY;
         }
-        static void ResolveHorizontal(PlayerState p,ref V3 next)
+        // Highest walkable surface under the player's centre that the feet can reach.
+        public static float GroundUnder(float x,float z,float feet)
         {
-            foreach(var ramp in Ramps)
-            {
-                if(!ramp.Contains(next.x,next.z,PlayerRadius))continue;
-                float top=ramp.SurfaceHeight(next.z);
-                if(p.grounded&&Math.Abs(next.x-ramp.x)<=ramp.width*.5f&&Math.Abs(top-p.position.y)<=.15f)
-                {next.y=top;continue;}
-                if(next.y>=top-.02f)continue;
-                if(Math.Abs(next.x-p.position.x)>.00001f)next.x=p.position.x;
-                if(Math.Abs(next.z-p.position.z)>.00001f)next.z=p.position.z;
-            }
+            float best=0;
             foreach(ArenaBox box in Boxes)
             {
                 V3 a=box.Min,b=box.Max;
-                if(next.y>=b.y-.01f || next.y+PlayerHeight<=a.y) continue;
-                if(next.x+PlayerRadius<=a.x || next.x-PlayerRadius>=b.x || next.z+PlayerRadius<=a.z || next.z-PlayerRadius>=b.z) continue;
-                // The capsule overlaps the platform before its feet reach the ramp's high edge.
-                // Keep following the slope until the feet actually cross onto the platform.
-                bool joinedRamp=false;
-                if(box.platform)foreach(var ramp in Ramps)
-                    if(ramp.Contains(next.x,next.z)&&Math.Abs(next.y-ramp.SurfaceHeight(next.z))<.02f&&
-                        Math.Abs(ramp.height-b.y)<.01f&&(Math.Abs(ramp.endZ-a.z)<.01f||Math.Abs(ramp.endZ-b.z)<.01f))
-                    {joinedRamp=true;break;}
-                if(joinedRamp)continue;
-                if(p.grounded && box.platform && b.y-p.position.y<=.65f)
-                { next.y=b.y; continue; }
-                if(Math.Abs(next.x-p.position.x)>.00001f) next.x=p.position.x;
-                if(Math.Abs(next.z-p.position.z)>.00001f) next.z=p.position.z;
+                if(x<a.x||x>b.x||z<a.z||z>b.z||b.y>feet+StepHeight)continue;
+                best=Math.Max(best,b.y);
             }
+            foreach(var ramp in Ramps)
+            {
+                if(!ramp.Contains(x,z))continue;
+                float top=ramp.SurfaceHeight(z);
+                if(top<=feet+StepHeight)best=Math.Max(best,top);
+            }
+            return best;
+        }
+        static void PushOut(ref V3 pos)
+        {
+            // Two passes settle corners where two solids meet.
+            for(int pass=0;pass<2;pass++)
+            {
+                foreach(ArenaBox box in Boxes)
+                {
+                    V3 a=box.Min,b=box.Max;
+                    if(b.y<=pos.y+StepHeight||a.y>=pos.y+PlayerHeight)continue;
+                    PushCircleOutOfRect(ref pos,a.x,b.x,a.z,b.z);
+                }
+                foreach(var ramp in Ramps)
+                {
+                    float half=ramp.width*.5f;
+                    if(pos.y+StepHeight>=ramp.height)continue;
+                    // Only the part of the wedge taller than a step blocks, so the low end stays open.
+                    float blockStart=ramp.startZ+(ramp.endZ-ramp.startZ)*V3.Clamp((pos.y+StepHeight)/ramp.height,0,1);
+                    float bMin=Math.Min(blockStart,ramp.endZ),bMax=Math.Max(blockStart,ramp.endZ);
+                    PushCircleOutOfRect(ref pos,ramp.x-half,ramp.x+half,bMin,bMax);
+                }
+            }
+        }
+        static void PushCircleOutOfRect(ref V3 pos,float minX,float maxX,float minZ,float maxZ)
+        {
+            float cx=V3.Clamp(pos.x,minX,maxX),cz=V3.Clamp(pos.z,minZ,maxZ);
+            float dx=pos.x-cx,dz=pos.z-cz,d2=dx*dx+dz*dz;
+            if(d2>=PlayerRadius*PlayerRadius)return;
+            if(d2>.0000001f)
+            {
+                float d=(float)Math.Sqrt(d2),push=PlayerRadius-d;
+                pos.x+=dx/d*push;pos.z+=dz/d*push;
+                return;
+            }
+            // Centre is inside the rectangle: leave by the nearest face.
+            float left=pos.x-minX,right=maxX-pos.x,down=pos.z-minZ,up=maxZ-pos.z;
+            float m=Math.Min(Math.Min(left,right),Math.Min(down,up));
+            if(m==left)pos.x=minX-PlayerRadius;else if(m==right)pos.x=maxX+PlayerRadius;
+            else if(m==down)pos.z=minZ-PlayerRadius;else pos.z=maxZ+PlayerRadius;
+        }
+
+        // Where a dropped ball comes to rest under (x,z), at or below height y.
+        // restable=false means the surface is the top of a wall nobody can stand on.
+        public static float BallFloor(float x,float z,float y,out bool restable,out ArenaBox top)
+        {
+            float floor=BallRadius;restable=true;top=default(ArenaBox);
+            foreach(var box in Boxes)
+            {
+                V3 a=box.Min,b=box.Max;
+                if(x<a.x-.05f||x>b.x+.05f||z<a.z-.05f||z>b.z+.05f)continue;
+                float level=b.y+BallRadius;
+                if(y>=level-.04f&&level>floor){floor=level;restable=box.platform;top=box;}
+            }
+            foreach(var ramp in Ramps)
+            {
+                if(!ramp.Contains(x,z))continue;
+                float level=ramp.SurfaceHeight(z)+BallRadius*(float)Math.Sqrt(1+ramp.Slope*ramp.Slope);
+                if(y>=level-.04f&&level>floor){floor=level;restable=true;}
+            }
+            return floor;
         }
     }
 }

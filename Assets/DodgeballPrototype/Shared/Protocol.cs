@@ -35,17 +35,19 @@ namespace DodgeballPrototype
         public float moveX, moveZ, yaw, pitch, aspect = 1.7778f;
         public V3 cameraPosition;
         public double clientTime;
-        public bool jump, dash, catchBall, charge, throwBall, fake;
+        public bool jump, dash, catchBall, charge, throwBall, fake, punch, skill;
     }
 
     [Serializable]
     public class PlayerState
     {
-        public int id, hp = 2, wins, ack, throwCount, dashCount, catchCount, catchSuccessCount, feintCount;
+        public int id, hp = 2, wins, ack, throwCount, dashCount, catchCount, catchSuccessCount, feintCount, dodgeCount;
+        public int punchCount, punchHitCount, skillCount;
         public string name = "PLAYER";
         public V3 position, dashDirection;
         public float yaw, pitch, verticalSpeed, dashLeft, dashCooldown, catchLeft, catchCooldown;
         public float stunLeft, charge, bonusLeft, fakeLeft, invulnerableLeft, throwLeft;
+        public float punchLeft, punchCooldown, skillCooldown;
         public bool grounded = true, charging, catchArmed;
         public double echoedTime;
     }
@@ -53,11 +55,15 @@ namespace DodgeballPrototype
     [Serializable]
     public class BallState
     {
-        // ground, held, flying, falling, respawning
+        // ground, held, flying, falling, pulled (gravity field), respawning
         public string mode = "ground";
         public int owner, thrower, target;
-        public V3 position, velocity, curveStart, curveForward;
+        // aim = smoothed point the locked curve bends toward
+        public V3 position, velocity, curveStart, curveForward, aim;
         public float holdLeft, flightTime, pickupDelay, respawnLeft, power, curveProgress;
+        // The player who was just punched cannot grab this ball back until lockoutLeft runs out.
+        public int lockout;
+        public float lockoutLeft;
         public bool bomb, curveInitialized;
     }
 
@@ -67,6 +73,11 @@ namespace DodgeballPrototype
         public int tick, round = 1, eventId, explosionId, explosionOwner;
         public V3 explosionPosition;
         public float explosionTime;
+        // Gravity field event: id increases on every cast so clients play the effect once.
+        public int fieldId, fieldOwner;
+        public V3 fieldPosition;
+        public float fieldTime;
+        public bool fieldStole;
         public float time, roundTime, phaseLeft;
         // waiting, countdown, playing, roundOver, matchOver
         public string phase = "waiting", notice = "WAITING FOR TWO PLAYERS";

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
@@ -24,6 +24,15 @@ namespace DodgeballPrototype
         public string Address="127.0.0.1",PlayerName="PLAYER";
         public int Port=7777;
         public string RoomName {get;private set;}="";
+        // Address a friend on another network types in (router opened by UPnP), or why it is unavailable.
+        public string InternetAddress {get;private set;}="";
+        // Room code for friends (see RoomCodes). CodeLanOnly: the router refused UPnP, so it holds the LAN address.
+        public string RoomCode {get;private set;}="";
+        public bool CodeLanOnly {get;private set;}
+        // Player-facing problem, as a Loc key ("error.full"...). The HUD shows it for a few seconds.
+        public string ErrorKey {get;private set;}="";
+        public float ErrorTime {get;private set;}
+        public bool CreatingRoom {get{return hostRoutine!=null;}}
         public bool IsHosting {get{return ownedServer!=null;}}
         public bool Busy {get{return hostRoutine!=null||(connection!=null&&!Connected&&!helloSent&&Time.unscaledTime-connectStarted<5.5f);}}
         public IReadOnlyList<LanRoom> Rooms {get{return browser!=null?browser.Rooms:emptyRooms;}}
@@ -37,10 +46,13 @@ namespace DodgeballPrototype
         readonly Dictionary<int,PlayerAvatar> avatars=new Dictionary<int,PlayerAvatar>();
         PlayerState predicted=new PlayerState();bool predictionReady,helloSent;
         Vector3 predictionVisualOffset;
+        // Steps (0.45 m boxes) move the feet a whole step in one tick. Only the drawn height eases over the step;
+        // collision and the server are unchanged.
+        float stepOffset;
         readonly SmoothCameraFollow cameraFollow=new SmoothCameraFollow();
         bool jumpPredictionQueued,jumpAwaitingAck;int jumpSequence;float jumpStarted;
         Transform entities,ballVisual;TrailRenderer trail;Light ballLight;
-        BallFlightVfx ballFx;
+        BallFlightVfx ballFx;GravityFieldVfx fieldFx;
         Material ballMaterial;float yaw,pitch=12,sendTime,lastSnapshot,visualShake,connectStarted;
         InputCommand pending=new InputCommand();int sequence,lastRound,oldHp=2;
         bool wasPlaying,smoke,smokeSawTwo;float smokeStart,smokeDuration=14;string smokeCapture;bool captured;
@@ -48,12 +60,18 @@ namespace DodgeballPrototype
         string[] arguments;
         void Awake()
         {
-            Application.runInBackground=true;Application.targetFrameRate=90;
-            QualitySettings.vSyncCount=0;
-            if(!GameObject.Find("P90 Arena"))ArenaView.Build();
+            Application.runInBackground=true;
+            GameSettings.Load();Loc.Load();
+            // A window size given on the command line (the local test client) wins over the saved display mode.
+            GameSettings.ApplyDisplay(Array.IndexOf(Environment.GetCommandLineArgs(),"-screen-width")<0);
+            // Always rebuild from ArenaMap so the drawn court matches the server's collision data,
+            // even if the saved scene still contains an older layout.
+            var savedArena=GameObject.Find("P90 Arena");if(savedArena){savedArena.SetActive(false);Destroy(savedArena);}
+            ArenaView.Build();
+            fieldFx=new GameObject("Gravity field effect").AddComponent<GravityFieldVfx>();
             ViewCamera=Camera.main;
             if(!ViewCamera){var cam=new GameObject("Main Camera");cam.tag="MainCamera";ViewCamera=cam.AddComponent<Camera>();cam.AddComponent<AudioListener>();}
-            ViewCamera.fieldOfView=70;ViewCamera.nearClipPlane=.1f;ViewCamera.farClipPlane=140;
+            ViewCamera.fieldOfView=70;ViewCamera.nearClipPlane=.1f;ViewCamera.farClipPlane=180;
             ViewCamera.clearFlags=CameraClearFlags.SolidColor;ViewCamera.backgroundColor=new Color(.055f,.085f,.12f);
             entities=new GameObject("Network visuals").transform;
             ballMaterial=ArenaView.Surface(new Color(1,.65f,.12f),.5f);
@@ -69,6 +87,7 @@ namespace DodgeballPrototype
             if(int.TryParse(port,out int commandPort)&&commandPort>0)Port=commandPort;
             if(!string.IsNullOrEmpty(address))Address=address;
             try{browser=new LanRoomBrowser();}catch(Exception e){Status="Room search failed: "+e.Message;}
+            gameObject.AddComponent<GameAudio>().Initialize(this);
             hud=gameObject.AddComponent<PrototypeHud>();hud.Initialize(this);
             smoke=Array.IndexOf(arguments,"--p90-smoke")>=0;smokeCapture=Arg("--p90-capture");
             if(float.TryParse(Arg("--p90-duration"),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out float duration))smokeDuration=duration;
@@ -94,12 +113,12 @@ namespace DodgeballPrototype
         public void JoinRoom(LanRoom room,string name)
         {
             if(room==null||Busy||Connected)return;
-            if(room.Players>=2){Status="That room is full.";return;}
+            if(room.Players>=2){Status="That room is full.";Fail("error.full");return;}
             Join(room.Address,name,room.Port);RoomName=room.Name;
         }
         public void Join(string address,string name,int port)
         {
-            if(string.IsNullOrWhiteSpace(address)||port<1024||port>65535){Status="Enter a valid address and port (1024-65535).";return;}
+            if(string.IsNullOrWhiteSpace(address)||port<1024||port>65535){Status="Enter a valid address and port (1024-65535).";Fail("error.code");return;}
             Disconnect(false);OpenConnection(address,name,port);
         }
         void OpenConnection(string address,string name,int port)
@@ -110,26 +129,39 @@ namespace DodgeballPrototype
             connection=new PrototypeConnection();connectStarted=Time.unscaledTime;helloSent=false;sequence=0;
             connection.Connect(Address,Port);Status="Connecting...";
         }
-        public void CreateRoom(string name){HostLocal(name,0);}
+        public void JoinWithCode(string code,string name)
+        {
+            if(Busy||Connected)return;
+            if(!RoomCodes.TryDecode(code,out string address,out int port)){Fail("error.code");return;}
+            Join(address,name,port);
+        }
+        public void SetPlayerName(string name)
+        {
+            PlayerName=GameSimulation.CleanName(name);
+            try{PlayerPrefs.SetString("P90.Name",PlayerName);PlayerPrefs.Save();}catch(PlayerPrefsException){}
+        }
+        void Fail(string key){ErrorKey=key;ErrorTime=Time.unscaledTime;}
+        // The standard port keeps the room code short; if it is taken, JoinAfterServer retries on a free port.
+        public void CreateRoom(string name){HostLocal(name,RoomCodes.DefaultPort);}
         public void HostLocal(string name,int port)
         {
             if(Busy||Connected){Status="Leave the current room before creating another.";return;}
             Disconnect(false);PlayerName=GameSimulation.CleanName(name);RoomName=PlayerName+" ROOM";
             string executable=FindServer();
-            if(executable==null){Status="Server executable is missing. Rebuild the Windows client.";return;}
+            if(executable==null){Status="Server executable is missing. Rebuild the Windows client.";Fail("error.server");return;}
             try
             {
-                var info=new System.Diagnostics.ProcessStartInfo(executable,"--port "+port+" --room-name \""+PlayerName+"\" --owner-pid "+System.Diagnostics.Process.GetCurrentProcess().Id)
+                var info=new System.Diagnostics.ProcessStartInfo(executable,"--port "+port+" --upnp --room-name \""+PlayerName+"\" --owner-pid "+System.Diagnostics.Process.GetCurrentProcess().Id)
                 {UseShellExecute=false,CreateNoWindow=true,WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden,WorkingDirectory=Path.GetDirectoryName(executable),RedirectStandardOutput=true,RedirectStandardError=true};
                 var process=new System.Diagnostics.Process{StartInfo=info};ownedServer=process;
                 process.OutputDataReceived+=(_,e)=>{if(ReferenceEquals(ownedServer,process)&&e.Data!=null)hostMessages.Enqueue(e.Data);};
                 process.ErrorDataReceived+=(_,e)=>{if(ReferenceEquals(ownedServer,process)&&e.Data!=null)hostMessages.Enqueue("ERROR "+e.Data);};
                 process.Start();process.BeginOutputReadLine();process.BeginErrorReadLine();
-                Status="Creating your room...";hostRoutine=StartCoroutine(JoinAfterServer(process,PlayerName));
+                Status="Creating your room...";hostRoutine=StartCoroutine(JoinAfterServer(process,PlayerName,port));
             }
-            catch(Exception e){StopHosting();Status="Could not create room: "+e.Message;}
+            catch(Exception e){StopHosting();Status="Could not create room: "+e.Message;Fail("error.create");}
         }
-        IEnumerator JoinAfterServer(System.Diagnostics.Process process,string name)
+        IEnumerator JoinAfterServer(System.Diagnostics.Process process,string name,int requestedPort)
         {
             float deadline=Time.unscaledTime+10;string error="Check .NET 10 Runtime and whether another room is already hosted on this PC.";
             // Always yield once so hostRoutine is assigned before it can be cleared.
@@ -148,7 +180,9 @@ namespace DodgeballPrototype
                 if(process.HasExited)break;
                 yield return null;
             }
-            hostRoutine=null;StopHosting();Status="Room creation failed. "+error;
+            hostRoutine=null;StopHosting();
+            if(requestedPort!=0){HostLocal(name,0);yield break;}   // standard port busy: take any free one
+            Status="Room creation failed. "+error;Fail("error.create");
         }
         void StopHosting()
         {
@@ -184,11 +218,11 @@ namespace DodgeballPrototype
         }
         public void Disconnect(bool openMenu=true)
         {
-            StopHosting();RoomName="";received=0;wasPlaying=false;smokeSawTwo=false;traveled=0;pending=new InputCommand();
+            StopHosting();RoomName="";InternetAddress="";RoomCode="";CodeLanOnly=false;received=0;wasPlaying=false;smokeSawTwo=false;traveled=0;pending=new InputCommand();
             connection?.Dispose();connection=null;World=null;LocalId=0;predictionReady=false;
-            predictionVisualOffset=Vector3.zero;cameraFollow.Reset();jumpPredictionQueued=jumpAwaitingAck=false;
+            predictionVisualOffset=Vector3.zero;stepOffset=0;cameraFollow.Reset();jumpPredictionQueued=jumpAwaitingAck=false;
             foreach(var avatar in avatars.Values)Destroy(avatar.Root);avatars.Clear();
-            trail.Clear();ballFx.ResetPresentation();Status="Disconnected";if(openMenu)SetMenu(true);
+            trail.Clear();ballFx.ResetPresentation();fieldFx.ResetPresentation();Status="Disconnected";if(openMenu)SetMenu(true);
         }
         public void SetMenu(bool value)
         {
@@ -198,7 +232,6 @@ namespace DodgeballPrototype
         {
             float dt=Mathf.Min(Time.deltaTime,.05f);
             browser?.Update(MenuOpen||!Connected);
-            if(Keyboard.current!=null&&Keyboard.current.escapeKey.wasPressedThisFrame)SetMenu(!MenuOpen);
             if(connection!=null)
             {
                 if(connection.Connected&&!helloSent){helloSent=true;connection.Send(new Packet{type="hello",name=PlayerName});}
@@ -207,24 +240,37 @@ namespace DodgeballPrototype
                     try
                     {
                         var packet=JsonUtility.FromJson<Packet>(text);
-                        if(packet.type=="error"){string error=packet.error;Disconnect();Status=error;break;}
+                        if(packet.type=="error"){string error=packet.error;Disconnect();Status=error;Fail(error!=null&&error.Contains("full")?"error.full":"error.connect");break;}
                         if(packet.type=="state"&&packet.world!=null)ReceiveState(packet);
                     }
                     catch(Exception e){Debug.LogWarning("P90 invalid server snapshot: "+e.Message);}
                 }
                 if(connection!=null)
                 {
-                    Status=connection.Connected?(IsHosting?"YOUR ROOM  /  ":"CONNECTED  /  ")+(RoomName.Length>0?RoomName:Address+":"+Port):connection.Status;
+                    Status=connection.Connected?(IsHosting?"YOUR ROOM  /  ":"CONNECTED  /  ")+(RoomName.Length>0?RoomName:Address+":"+Port)+(IsHosting&&InternetAddress.Length>0?"  /  INTERNET "+InternetAddress:""):connection.Status;
                     if(helloSent&&!connection.Connected)
-                    {Disconnect();Status="Room closed or connection lost. Choose another room.";}
+                    {Disconnect();Status="Room closed or connection lost. Choose another room.";Fail("error.lost");}
                     else if(!helloSent&&!connection.Connected&&Time.unscaledTime-connectStarted>5.5f)
-                    {string error=connection.Status;Disconnect();Status=error;}
+                    {string error=connection.Status;Disconnect();Status=error;Fail("error.connect");}
                 }
             }
             if(ownedServer!=null&&hostRoutine==null&&ownedServer.HasExited)
-            {Disconnect();Status="Room server stopped. Create a new room.";}
+            {Disconnect();Status="Room server stopped. Create a new room.";Fail("error.lost");}
             if(hostRoutine==null)while(hostMessages.TryDequeue(out string hostLine))
+            {
                 if(hostLine.StartsWith("ERROR "))Debug.LogWarning(hostLine.Substring(6));
+                else if(hostLine.StartsWith("P90_PUBLIC "))
+                {
+                    InternetAddress=hostLine.Substring(11).Trim();
+                    int colon=InternetAddress.LastIndexOf(':');
+                    if(colon>0&&int.TryParse(InternetAddress.Substring(colon+1),out int publicPort)){RoomCode=RoomCodes.Encode(InternetAddress.Substring(0,colon),publicPort);CodeLanOnly=false;}
+                }
+                else if(hostLine.StartsWith("P90_PUBLIC_FAILED"))
+                {
+                    InternetAddress="LAN ONLY";Debug.LogWarning("Router did not open the port: "+hostLine.Substring(17).Trim());
+                    RoomCode=RoomCodes.Encode(RoomCodes.LanAddress(),Port);CodeLanOnly=true;
+                }
+            }
             StateAge=World!=null?Time.unscaledTime-lastSnapshot:0;
             if(Connected&&World!=null)
             {
@@ -236,7 +282,7 @@ namespace DodgeballPrototype
                     pending.yaw=yaw;pending.pitch=pitch;pending.aspect=ViewCamera.aspect;
                     pending.cameraPosition=ArenaView.ToShared(ViewCamera.transform.position);
                     connection.Send(new Packet{type="input",input=pending});
-                    pending.jump=pending.dash=pending.catchBall=pending.throwBall=pending.fake=false;
+                    pending.jump=pending.dash=pending.catchBall=pending.throwBall=pending.fake=pending.punch=pending.skill=false;
                     sendTime=Time.unscaledTime+1f/30;
                 }
             }
@@ -272,9 +318,11 @@ namespace DodgeballPrototype
             }
             predicted.stunLeft=me.stunLeft;predicted.dashLeft=me.dashLeft;predicted.dashDirection=me.dashDirection;predicted.charging=me.charging;
             if(me.hp<oldHp)visualShake=.3f;oldHp=me.hp;lastRound=World.round;
-            if(!wasPlaying&&World.phase=="playing"&&!smoke)SetMenu(false);
-            wasPlaying=World.phase=="playing";
-            if(received==1){SetMenu(false);Debug.Log("P90 connected: localId="+LocalId+" players="+World.players.Length);}
+            bool active=World.phase!="waiting";
+            if(active&&!wasPlaying&&!smoke)SetMenu(false);
+            if(!active&&!smoke)SetMenu(true);
+            wasPlaying=active;ErrorKey="";
+            if(received==1){Debug.Log("P90 connected: localId="+LocalId+" players="+World.players.Length);}
         }
         void ReadInput(float dt)
         {
@@ -289,7 +337,7 @@ namespace DodgeballPrototype
                 yaw=LocalId==1?0:180;return;
             }
             if(MenuOpen||World.phase!="playing"||Keyboard.current==null||Mouse.current==null)return;
-            Vector2 delta=Mouse.current.delta.ReadValue();yaw+=delta.x*.115f;pitch=Mathf.Clamp(pitch-delta.y*.115f,-50,60);
+            Vector2 delta=Mouse.current.delta.ReadValue()*GameSettings.Sensitivity;yaw+=delta.x*.115f;pitch=Mathf.Clamp(pitch-delta.y*.115f,-50,60);
             var k=Keyboard.current;float x=(k.dKey.isPressed?1:0)-(k.aKey.isPressed?1:0),z=(k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0);
             Vector3 move=Quaternion.Euler(0,yaw,0)*new Vector3(x,0,z).normalized;
             pending.moveX=move.x;pending.moveZ=move.z;
@@ -297,12 +345,16 @@ namespace DodgeballPrototype
             jumpPredictionQueued|=k.spaceKey.wasPressedThisFrame;
             pending.catchBall|=Mouse.current.rightButton.wasPressedThisFrame||k.eKey.wasPressedThisFrame;
             pending.fake|=k.fKey.wasPressedThisFrame;
+            bool holdingBall=World.ball.mode=="held"&&World.ball.owner==LocalId;
+            // Left click: charge/throw while holding the ball, punch while empty-handed.
+            pending.punch|=!holdingBall&&Mouse.current.leftButton.wasPressedThisFrame;
+            pending.skill|=k.qKey.wasPressedThisFrame;
             pending.charge=Mouse.current.leftButton.isPressed;
             pending.throwBall|=Mouse.current.leftButton.wasReleasedThisFrame;
         }
         void Predict(float dt)
         {
-            predictionVisualOffset*=Mathf.Exp(-16*dt);
+            predictionVisualOffset*=Mathf.Exp(-16*dt);stepOffset*=Mathf.Exp(-13*dt);
             if(!predictionReady||World.phase!="playing"||StateAge>.5f)return;
             var me=LocalPlayer;if(me==null)return;
             V3 move=new V3(pending.moveX,0,pending.moveZ);
@@ -312,7 +364,10 @@ namespace DodgeballPrototype
             bool jump=jumpPredictionQueued&&predicted.grounded&&me.stunLeft<=0;
             jumpPredictionQueued=false;
             if(jump){jumpAwaitingAck=true;jumpSequence=sequence+1;jumpStarted=Time.unscaledTime;}
+            float beforeY=predicted.position.y;bool wasGrounded=predicted.grounded;
             ArenaMap.Move(predicted,displacement,dt,jump);
+            float rise=predicted.position.y-beforeY;
+            if(wasGrounded&&predicted.grounded&&!jump&&Mathf.Abs(rise)>.06f)stepOffset=Mathf.Clamp(stepOffset-rise,-.6f,.6f);
         }
         void LateUpdate()
         {
@@ -321,7 +376,7 @@ namespace DodgeballPrototype
                 ballVisual.position=holder.BallGrip.position;
             if(predictionReady&&LocalPlayer!=null)
             {
-                Vector3 feet=ArenaView.ToUnity(predicted.position)+predictionVisualOffset;
+                Vector3 feet=ArenaView.ToUnity(predicted.position)+predictionVisualOffset+Vector3.up*stepOffset;
                 float dt=Mathf.Min(Time.deltaTime,.05f);
                 Vector3 pivot=cameraFollow.Track(feet,predicted.grounded,dt);
                 Quaternion rotation=Quaternion.Euler(pitch,yaw,0);
@@ -346,7 +401,7 @@ namespace DodgeballPrototype
             else
             {
                 float angle=Time.time*.045f;
-                ViewCamera.transform.position=new Vector3(Mathf.Sin(angle)*33,28,-Mathf.Cos(angle)*33);
+                ViewCamera.transform.position=new Vector3(Mathf.Sin(angle)*38,28,-Mathf.Cos(angle)*38);
                 ViewCamera.transform.LookAt(new Vector3(0,1,0));
             }
         }
@@ -359,12 +414,19 @@ namespace DodgeballPrototype
             foreach(var p in World.players)
             {
                 PlayerAvatar avatar=avatars[p.id];Vector3 target=ArenaView.ToUnity(p.position);
-                if(p.id==LocalId&&predictionReady)target=ArenaView.ToUnity(predicted.position)+predictionVisualOffset;
-                else target=Vector3.Lerp(avatar.Root.transform.position,target,1-Mathf.Exp(-16*dt));
+                if(p.id==LocalId&&predictionReady)target=ArenaView.ToUnity(predicted.position)+predictionVisualOffset+Vector3.up*stepOffset;
+                else
+                {
+                    Vector3 from=avatar.Root.transform.position;
+                    // Height eases slower than ground position when the rival walks up or down a step.
+                    bool step=p.grounded&&Mathf.Abs(target.y-from.y)>.06f&&Mathf.Abs(target.y-from.y)<.7f;
+                    target=Vector3.Lerp(from,target,1-Mathf.Exp(-16*dt));
+                    if(step)target.y=Mathf.Lerp(from.y,ArenaView.ToUnity(p.position).y,1-Mathf.Exp(-11*dt));
+                }
                 avatar.Update(p,World.ball,target,ViewCamera,dt,p.id==LocalId,p.id==LocalId?yaw:p.yaw);
                 if(p.id==LocalId){traveled+=Vector3.Distance(lastPosition,target);lastPosition=target;}
             }
-            ballFx.ObserveExplosion(World);
+            ballFx.ObserveExplosion(World);fieldFx.Observe(World);
             BallState b=World.ball;Vector3 pos=ArenaView.ToUnity(b.position);
             Transform grip=null;
             if(b.mode=="held"&&avatars.TryGetValue(b.owner,out var holder))
@@ -383,7 +445,7 @@ namespace DodgeballPrototype
             ballVisual.position=Vector3.Distance(ballVisual.position,pos)>4?pos:Vector3.Lerp(ballVisual.position,pos,1-Mathf.Exp(-35*dt));
             ballVisual.Rotate(new Vector3(150,90,60)*dt,Space.Self);
             ballFx.Present(b,grip);
-            Color color=b.bomb?Color.Lerp(ArenaView.Coral,Color.white,(Mathf.Sin(Time.time*12)+1)*.25f):b.mode=="flying"?ArenaView.Coral:new Color(1,.67f,.13f);
+            Color color=b.mode=="pulled"?new Color(.62f,.4f,1f):b.bomb?Color.Lerp(ArenaView.Coral,Color.white,(Mathf.Sin(Time.time*12)+1)*.25f):b.mode=="flying"?ArenaView.Coral:new Color(1,.67f,.13f);
             ballMaterial.color=color;ballMaterial.SetColor("_EmissionColor",color*.6f);ballLight.color=color;
             // Keep the effect driver alive after hiding the ball so its explosion can finish.
             ballFx.SetVisible(b.mode!="respawning");

@@ -6,9 +6,22 @@ namespace DodgeballPrototype
     // Runs only on the dedicated server. No Unity API, render frame, or client clock controls game rules.
     public sealed class GameSimulation
     {
-        public const float TickSeconds = 1f / 60f, HoldSeconds = 10f;
+        public const float TickSeconds = 1f / 60f, HoldSeconds = 5f;
+        // Punch: left click without the ball knocks the ball out of the holder's hands.
+        public const float PunchRange = 2.3f, PunchCosine = .5f, PunchSeconds = .3f, PunchCooldownSeconds = .9f, PunchStunSeconds = .45f;
+        // Gravity field (Q): steals a ball held by a rival inside the radius, or pulls a loose ball.
+        public const float FieldRadius = 7f, FieldCooldownSeconds = 10f, PullSpeed = 24f;
         public const float DodgeSeconds = .4f, DodgeSpeed = 16f, DodgeCooldownSeconds = 1.3f, BallRespawnSeconds = 2f;
-        public const float CatchSeconds = .28f, CatchCosine = .7071068f;
+        // Catch cone: 65 degrees either side of the camera aim (was 45).
+        public const float CatchSeconds = .28f, CatchCosine = .4226183f;
+        // A roll that STARTS when a locked ball is this close to impact (in seconds) breaks the lock.
+        // Rolling earlier does not help: the ball keeps tracking. So dodging is about timing, not mashing.
+        public const float DodgeWindowSeconds = .3f;
+        // Locked-ball tracking. AimRate*: how fast the aim point chases the target (early + late*progress^2).
+        // LaunchPull: how long the ball keeps the thrower's look direction before bending (fraction of distance).
+        // Lift: long throws rise mid-flight (0.07 m per metre, up to 1.6 m) so a ball chasing an early roll clears
+        // 1.4 m half walls; it comes back down to chest height at the target, so full cover (2.4 m+) still blocks.
+        public const float AimRateStart = 10, AimRateEnd = 35, LaunchPull = .5f, LiftPerMetre = .07f, LiftMax = 1.6f;
         public const float CatchRecoverySeconds = .35f, CatchCooldownSeconds = .85f;
         public const float ThrowSeconds = .45f;
         public const float FreeBallGravity = 14f, FreeBallDrag = .55f;
@@ -56,6 +69,7 @@ namespace DodgeballPrototype
             InputCommand old=inputs[id];
             command.jump|=old.jump;command.dash|=old.dash;command.catchBall|=old.catchBall;
             command.throwBall|=old.throwBall;command.fake|=old.fake;
+            command.punch|=old.punch;command.skill|=old.skill;
             inputs[id]=command;lastInput[id]=State.time;p.ack=command.sequence;p.echoedTime=command.clientTime;
             return true;
         }
@@ -85,7 +99,7 @@ namespace DodgeballPrototype
             }
             if(State.phase=="playing") TickBall(dt);
         }
-        static void ClearEdges(InputCommand i) {i.jump=i.dash=i.catchBall=i.throwBall=i.fake=false;}
+        static void ClearEdges(InputCommand i) {i.jump=i.dash=i.catchBall=i.throwBall=i.fake=i.punch=i.skill=false;}
         public static float MoveSpeed(float yaw,bool charging,V3 movement)
         {
             float forward=V3.Dot(V3.Forward(yaw),movement.Normalized);
@@ -99,6 +113,8 @@ namespace DodgeballPrototype
             p.stunLeft=Math.Max(0,p.stunLeft-dt);p.fakeLeft=Math.Max(0,p.fakeLeft-dt);
             p.throwLeft=Math.Max(0,p.throwLeft-dt);
             p.bonusLeft=Math.Max(0,p.bonusLeft-dt);p.invulnerableLeft=Math.Max(0,p.invulnerableLeft-dt);
+            p.punchLeft=Math.Max(0,p.punchLeft-dt);p.punchCooldown=Math.Max(0,p.punchCooldown-dt);
+            p.skillCooldown=Math.Max(0,p.skillCooldown-dt);
             if(p.catchLeft>0)
             {
                 p.catchLeft=Math.Max(0,p.catchLeft-dt);
@@ -126,9 +142,15 @@ namespace DodgeballPrototype
                 // Pressing E must be aimed at an existing incoming ball, not a blanket contact shield.
                 p.catchArmed=CanCatch(p,b);
             }
-            if(!holding) {p.charging=false;p.charge=0;return;}
+            if(!holding)
+            {
+                p.charging=false;p.charge=0;
+                if(input.punch&&p.punchCooldown<=0)Punch(p);
+                if(input.skill&&p.skillCooldown<=0)CastField(p);
+                return;
+            }
             if(input.fake&&p.fakeLeft<=0)
-            {p.fakeLeft=ThrowSeconds;p.feintCount++;p.charging=false;p.charge=0;Say(p.name+" / FEINT");return;}
+            {p.fakeLeft=ThrowSeconds;p.feintCount++;Say(p.name+" / FEINT");return;}   // the charge survives a feint
             if(p.fakeLeft>0) return;
             if(input.charge) {p.charging=true;p.charge=V3.Clamp(p.charge+dt/1.1f,0,1);}
             if(input.throwBall)
@@ -148,6 +170,43 @@ namespace DodgeballPrototype
             }
             else if(!input.charge) {p.charging=false;p.charge=0;}
         }
+        static float Flat(V3 v){return (float)Math.Sqrt(v.x*v.x+v.z*v.z);}
+        // Left click without the ball. Only a rival who HOLDS the ball is affected: they drop it and are briefly stunned.
+        void Punch(PlayerState p)
+        {
+            p.punchLeft=PunchSeconds;p.punchCooldown=PunchCooldownSeconds;p.punchCount++;
+            BallState b=State.ball;
+            PlayerState victim=b.mode=="held"&&b.owner!=p.id?Player(b.owner):null;
+            if(victim==null){Say(p.name+" / PUNCH");return;}
+            V3 offset=victim.position-p.position;float vertical=Math.Abs(offset.y);offset.y=0;
+            float distance=offset.Length;
+            bool facing=distance<.001f||V3.Dot(V3.Forward(p.yaw),offset/distance)>=PunchCosine;
+            bool clear=ArenaMap.Clear(p.position+new V3(0,1.2f,0),victim.position+new V3(0,1.2f,0));
+            if(distance>PunchRange||vertical>1.2f||!facing||!clear){Say(p.name+" / PUNCH MISSED");return;}
+            p.punchHitCount++;
+            victim.stunLeft=Math.Max(victim.stunLeft,PunchStunSeconds);
+            victim.charging=false;victim.charge=0;victim.fakeLeft=0;
+            V3 towardPuncher=distance>.001f?offset/(-distance):V3.Forward(p.yaw+180);
+            b.mode="falling";b.owner=0;b.target=0;b.thrower=0;b.holdLeft=0;
+            b.position=victim.position+new V3(0,1.3f,0);
+            // The ball pops toward the puncher: the defender who landed the punch gets the first chance at it.
+            b.velocity=towardPuncher*2.2f+new V3(0,3f,0);b.pickupDelay=.2f;b.lockout=victim.id;b.lockoutLeft=1f;
+            Say(p.name+" / PUNCH! BALL KNOCKED LOOSE");
+        }
+        // Q. A rival holding the ball inside the radius loses it to the caster; a loose ball is pulled in.
+        // The field ignores walls on purpose: it is the defender's answer to a player hiding behind cover.
+        void CastField(PlayerState p)
+        {
+            p.skillCooldown=FieldCooldownSeconds;p.skillCount++;
+            State.fieldId++;State.fieldOwner=p.id;State.fieldPosition=p.position;State.fieldTime=State.time;State.fieldStole=false;
+            BallState b=State.ball;PlayerState holder=b.mode=="held"?Player(b.owner):null;
+            bool inRange=holder!=null&&holder.id!=p.id?Flat(holder.position-p.position)<=FieldRadius&&Math.Abs(holder.position.y-p.position.y)<3:
+                (b.mode=="ground"||b.mode=="falling")&&Flat(b.position-p.position)<=FieldRadius;
+            if(!inRange){Say(p.name+" / GRAVITY FIELD");return;}
+            if(holder!=null){holder.charging=false;holder.charge=0;holder.fakeLeft=0;State.fieldStole=true;}
+            b.mode="pulled";b.owner=0;b.thrower=0;b.target=p.id;b.velocity=new V3();b.holdLeft=0;
+            Say(p.name+(State.fieldStole?" / GRAVITY FIELD STOLE THE BALL":" / GRAVITY FIELD PULLED THE BALL"));
+        }
         int FindTarget(PlayerState p,InputCommand input)
         {
             PlayerState target=Array.Find(State.players,x=>x.id!=p.id&&x.hp>0);
@@ -157,14 +216,22 @@ namespace DodgeballPrototype
             if((origin-(p.position+new V3(0,1.5f,0))).Length>6.5f)
                 origin=p.position+new V3(0,1.5f,0)-f*4.2f+right*.65f;
             V3 aim=target.position+new V3(0,1.05f,0),delta=aim-origin;
-            float depth=V3.Dot(delta,f),tan=(float)Math.Tan(35*Math.PI/180);
+            float depth=V3.Dot(delta,f),tan=(float)Math.Tan(40*Math.PI/180);
             if(depth<=0 || Math.Abs(V3.Dot(delta,right))>depth*tan*input.aspect || Math.Abs(V3.Dot(delta,up))>depth*tan) return 0;
             return ArenaMap.Clear(p.position+new V3(0,1.35f,0),aim)?target.id:0;
         }
         void TickBall(float dt)
         {
-            BallState b=State.ball;b.pickupDelay=Math.Max(0,b.pickupDelay-dt);
+            BallState b=State.ball;b.pickupDelay=Math.Max(0,b.pickupDelay-dt);b.lockoutLeft=Math.Max(0,b.lockoutLeft-dt);
             if(b.mode=="respawning") {b.respawnLeft-=dt;if(b.respawnLeft<=0)SpawnBall();return;}
+            if(b.mode=="pulled")
+            {
+                PlayerState caster=Player(b.target);
+                if(caster==null||caster.hp<=0){DropBall();return;}
+                V3 hand=caster.position+new V3(0,1.25f,0),toHand=hand-b.position;float left=toHand.Length;
+                if(left<=PullSpeed*dt+.3f){b.position=hand;GiveBall(caster,false);return;}
+                b.velocity=toHand/left*PullSpeed;b.position=b.position+b.velocity*dt;return;
+            }
             if(b.mode=="held")
             {
                 PlayerState p=Player(b.owner);if(p==null){SpawnBall();return;}
@@ -179,31 +246,33 @@ namespace DodgeballPrototype
                 for(int i=0;i<State.players.Length;i++)
                 {
                     var p=State.players[(i+State.tick)%State.players.Length];
-                    if(p.hp>0&&p.stunLeft<=0&&b.pickupDelay<=0&&(b.position-(p.position+new V3(0,.65f,0))).Length<1.25f)
+                    if(p.hp>0&&p.stunLeft<=0&&b.pickupDelay<=0&&!(p.id==b.lockout&&b.lockoutLeft>0)&&(b.position-(p.position+new V3(0,.65f,0))).Length<1.25f)
                     {GiveBall(p,false);break;}
                 }
                 return;
             }
             if(b.mode=="falling")
             {
-                b.velocity=new V3(0,b.velocity.y-20*dt,0);
-                V3 next=b.position+b.velocity*dt;
-                float floor=ArenaMap.BallRadius;
-                foreach(var box in ArenaMap.Boxes)
+                b.velocity.y-=20*dt;
+                float drag=(float)Math.Exp(-1.5f*dt);b.velocity.x*=drag;b.velocity.z*=drag;
+                V3 slide=new V3(b.velocity.x*dt,0,b.velocity.z*dt);
+                if(slide.Length>.00001f)
                 {
-                    V3 a=box.Min,max=box.Max;
-                    if(b.position.x>a.x-.05f&&b.position.x<max.x+.05f&&b.position.z>a.z-.05f&&b.position.z<max.z+.05f&&
-                        b.position.y>=max.y+ArenaMap.BallRadius-.04f) floor=Math.Max(floor,max.y+ArenaMap.BallRadius);
+                    V3 lift=new V3(0,.03f,0);
+                    if(ArenaMap.HitWall(b.position+lift,b.position+slide+lift,ArenaMap.BallRadius,out float side))
+                    {slide=slide*Math.Max(0,side-.02f);b.velocity.x=b.velocity.z=0;}
                 }
-                foreach(var ramp in ArenaMap.Ramps)
+                V3 next=b.position+slide+new V3(0,b.velocity.y*dt,0);
+                float floor=ArenaMap.BallFloor(next.x,next.z,b.position.y,out bool restable,out ArenaBox top);
+                if(next.y<=floor)
                 {
-                    if(!ramp.Contains(b.position.x,b.position.z))continue;
-                    float top=ramp.SurfaceHeight(b.position.z)+ArenaMap.BallRadius*(float)Math.Sqrt(1+ramp.Slope*ramp.Slope);
-                    if(b.position.y>=top-.04f)floor=Math.Max(floor,top);
+                    next.y=floor;
+                    // A wall top is unreachable for players: roll the ball off instead of letting it rest there.
+                    if(restable){b.mode="ground";b.velocity=new V3();b.pickupDelay=Math.Max(b.pickupDelay,.25f);}
+                    else{RollOff(ref next,top);b.velocity=new V3(0,0,0);}
                 }
-                if(next.y<=floor) {next.y=floor;b.mode="ground";b.velocity=new V3();b.pickupDelay=.25f;}
                 b.position=next;
-                if(Math.Abs(next.x)>ArenaMap.HalfSize+1||Math.Abs(next.z)>ArenaMap.HalfSize+1||next.y < -3) SpawnBall();
+                if(Math.Abs(next.x)>ArenaMap.HalfSize-.4f||Math.Abs(next.z)>ArenaMap.HalfSize-.4f||next.y < -3) SpawnBall();
                 return;
             }
             if(b.mode!="flying")return;
@@ -212,7 +281,26 @@ namespace DodgeballPrototype
             // A geometric curve preserves the launch tangent at every charge level.
             // Arc-length stepping changes speed, not the shape, and sweeps every segment against cover.
             V3 destination;
-            if(locked!=null&&locked.hp>0&&b.curveProgress<1)destination=AdvanceCurve(b,locked.position+new V3(0,1,0),dt);
+            if(locked!=null&&locked.hp>0&&b.curveProgress<1)
+            {
+                // Follow the target through a smoothed aim point: early in flight the curve reacts softly to
+                // dodges, near the end it tightens so a lock still lands on a target that stands still.
+                V3 real=locked.position+new V3(0,1,0);
+                // Timed roll: estimate how far from impact the ball was when the roll began.
+                float speed=14+14*b.power,sinceRoll=DodgeSeconds-locked.dashLeft;
+                if(b.curveInitialized&&locked.dashLeft>0&&(real-b.position).Length/speed+sinceRoll<=DodgeWindowSeconds)
+                {
+                    locked.dodgeCount++;b.target=0;Say(locked.name+" / DODGED!");
+                    locked=null;
+                }
+            }
+            if(locked!=null&&locked.hp>0&&b.curveProgress<1)
+            {
+                V3 real=locked.position+new V3(0,1,0);
+                if(!b.curveInitialized)b.aim=real;
+                else b.aim=V3.Lerp(b.aim,real,1-(float)Math.Exp(-(AimRateStart+AimRateEnd*b.curveProgress*b.curveProgress)*dt));
+                destination=AdvanceCurve(b,b.aim,dt);
+            }
             else
             {
                 b.target=0;
@@ -252,9 +340,10 @@ namespace DodgeballPrototype
         static V3 CurvePoint(BallState ball,V3 target,float t)
         {
             V3 delta=target-ball.curveStart;float length=delta.Length,u=1-t;
-            V3 control1=ball.curveStart+ball.curveForward*(length*.65f);
+            V3 control1=ball.curveStart+ball.curveForward*(length*LaunchPull);
             V3 control2=target-delta*.25f;
-            return ball.curveStart*(u*u*u)+control1*(3*u*u*t)+control2*(3*u*t*t)+target*(t*t*t);
+            float lift=Math.Min(LiftMax,LiftPerMetre*length)*4*t*u;
+            return ball.curveStart*(u*u*u)+control1*(3*u*u*t)+control2*(3*u*t*t)+target*(t*t*t)+new V3(0,lift,0);
         }
         static V3 AdvanceCurve(BallState ball,V3 target,float dt)
         {
@@ -280,12 +369,24 @@ namespace DodgeballPrototype
             if(a<.000001f||disc<0){t=1;return false;}
             t=(-b-(float)Math.Sqrt(disc))/a;return t>=0&&t<=1;
         }
+        // Move a ball sitting on a wall top just past the nearest face that leads back into the court.
+        static void RollOff(ref V3 p,ArenaBox box)
+        {
+            V3 a=box.Min,b=box.Max;float r=ArenaMap.BallRadius+.05f,limit=ArenaMap.HalfSize-.6f,best=float.MaxValue;V3 chosen=p;
+            V3[] options={new V3(a.x-r,p.y,p.z),new V3(b.x+r,p.y,p.z),new V3(p.x,p.y,a.z-r),new V3(p.x,p.y,b.z+r)};
+            foreach(V3 o in options)
+            {
+                if(Math.Abs(o.x)>limit||Math.Abs(o.z)>limit)continue;
+                float d=Flat(o-p);if(d<best){best=d;chosen=o;}
+            }
+            p=chosen;
+        }
         void GiveBall(PlayerState p,bool caught)
         {
             var b=State.ball;b.mode="held";b.owner=p.id;b.target=0;b.velocity=new V3();b.holdLeft=HoldSeconds;
             p.catchLeft=0;p.catchArmed=false;p.charging=false;p.charge=0;
             if(caught){p.catchSuccessCount++;p.bonusLeft=1;p.catchCooldown=.25f;Say(p.name+" / PERFECT CATCH! COUNTER NOW");}
-            else Say(p.name+" HAS THE BALL / 10 SECONDS");
+            else Say(p.name+" HAS THE BALL / "+HoldSeconds+" SECONDS");
         }
         void DropBall()
         {
@@ -323,6 +424,7 @@ namespace DodgeballPrototype
                 p.position=ArenaMap.Spawn(p.id);p.hp=2;p.verticalSpeed=0;p.grounded=true;
                 p.yaw=p.id==1?0:180;p.pitch=0;p.dashLeft=p.dashCooldown=p.catchLeft=p.catchCooldown=p.stunLeft=0;
                 p.charge=p.bonusLeft=p.fakeLeft=p.invulnerableLeft=p.throwLeft=0;p.charging=p.catchArmed=false;
+                p.punchLeft=p.punchCooldown=p.skillCooldown=0;
                 inputs[p.id]=new InputCommand{yaw=p.yaw,sequence=p.ack};
             }
             SpawnBall();Say("ROUND "+State.round+" / GET READY");

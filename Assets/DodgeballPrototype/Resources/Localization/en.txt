@@ -1,0 +1,133 @@
+# P90 English. Format: key=value  /  \n is a line break  /  {0} is replaced by a number or a name
+# The game title "P90" is never translated.
+
+title.subtitle=1v1 CURVEBALL DODGEBALL
+title.tagline=Read the curve. Catch it. Send it back.
+
+menu.play=PLAY
+menu.settings=SETTINGS
+menu.quit=QUIT
+
+common.back=Back
+common.select=Select
+common.save=Save
+common.cancel=Cancel
+
+profile.rename=Change name
+rename.title=Change Name
+rename.desc=This is the name your opponent sees. (16 characters max)
+rename.placeholder=Enter a name
+
+find.title=Find a Game
+find.create.title=Create Room
+find.create.desc=Opening a room gives you a room code.\nShare the code and your friend joins instantly.
+find.create.button=Create Room
+find.code.title=Join with Code
+find.code.desc=Enter the room code your friend shared.
+find.code.placeholder=Room code  e.g. K7Q2-9XMA
+find.code.button=Join
+find.rooms.title=Nearby Rooms
+find.rooms.desc=Rooms on your Wi-Fi show up here automatically.
+find.rooms.refresh=Refresh
+find.rooms.empty=No rooms yet
+find.rooms.emptyHint=When a friend creates a room it appears here.
+find.rooms.footer=Can't see the room? Ask your friend for the room code and use "Join with Code".
+
+room.name={0}'s Room
+room.players={0} / 2 players
+room.open=Open
+room.full=Full
+room.join=Join
+
+busy.creating=Creating your room…
+busy.joining=Joining the room…
+
+lobby.waiting=Waiting for an opponent…
+lobby.host=You · Host
+lobby.you=You
+lobby.empty=Open slot
+lobby.emptySub=Waiting to join
+lobby.code=Room Code
+lobby.codeDesc=Share this code with your friend. It works from another Wi-Fi too.
+lobby.codeLan=Your router blocks outside connections. This code only works on the same Wi-Fi.
+lobby.codePending=Making the code…
+lobby.copy=Copy
+lobby.copied=Copied
+lobby.lanHint=Friends on the same Wi-Fi also see this room under "Nearby Rooms".
+lobby.close=Close Room
+
+pause.title=Paused
+pause.resume=Resume
+pause.leave=Leave Room
+pause.hint=Back to the game
+
+settings.title=Settings
+settings.saved=Changes apply immediately and are saved.
+settings.tab.display=Display
+settings.tab.sound=Sound
+settings.tab.controls=Controls
+settings.tab.language=Language
+settings.windowMode=Window mode
+settings.resolution=Resolution
+settings.frameLimit=Frame limit
+settings.unlimited=Unlimited
+settings.vsyncLocked=Using V-Sync
+settings.vsync=V-Sync
+settings.master=Master volume
+settings.music=Music
+settings.effects=Effects
+settings.sensitivity=Mouse sensitivity
+settings.language=Language
+settings.languageDesc=Changes the text in menus and in the game.
+window.0=Fullscreen
+window.1=Borderless window
+window.2=Windowed
+
+controls.keys=Key bindings
+controls.move=Move
+controls.jump=Jump
+controls.roll=Roll
+controls.catch=Catch
+controls.throw=Throw (hold to charge power)
+controls.punch=Punch (without the ball)
+controls.feint=Feint
+controls.field=Gravity field
+controls.menu=Menu
+key.lmb=LMB
+key.rmb=RMB
+key.space=Space
+
+hud.round=ROUND {0} · FIRST TO 2
+hud.countdown=ROUND {0}
+hud.go=GO!
+hud.power=POWER
+hud.throwWithin=Throw within {0}s
+hud.bomb=OVERTIME · BOMB BALL
+hud.lock=LOCK
+hud.ball=BALL {0}m
+hud.ballBehind=BEHIND · BALL {0}m
+hud.delay=Connection unstable
+hud.menu=Menu
+hud.roundWin=ROUND WON!
+hud.roundLose=ROUND LOST
+hud.roundEnd=ROUND OVER
+hud.matchWin=VICTORY!
+hud.matchLose=DEFEAT
+hud.dodged=DODGED!
+hud.perfectCatch=PERFECT CATCH! Counter now
+hud.punchHit=PUNCH! The ball is loose
+hud.rival=RIVAL
+
+ability.roll=ROLL
+ability.catch=CATCH
+ability.punch=PUNCH
+ability.throw=THROW
+ability.field=FIELD
+ability.on=ON
+
+error.connect=Couldn't join the room. Check the code and your network.
+error.lost=The room closed or the connection dropped.
+error.full=That room is full.
+error.create=Couldn't create a room. Check whether a room is already open on this PC.
+error.server=The game server file is missing. Please reinstall the game.
+error.code=That room code isn't valid. Please check it again.

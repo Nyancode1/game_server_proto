@@ -32,13 +32,13 @@ namespace DodgeballPrototype.Editor
             foreach(var clip in definitions)
             {
                 clip.name=clip.name.Split('|').Last().Replace("RoundHuman_","");
-                clip.loopTime=new[]{"Idle","Run","Backpedal","Hold"}.Contains(clip.name);
+                clip.loopTime=new[]{"Idle","Run","Sprint","Backpedal","Hold"}.Contains(clip.name);
                 clip.loopPose=clip.loopTime;clip.lockRootRotation=true;clip.lockRootHeightY=true;clip.lockRootPositionXZ=true;
                 clip.keepOriginalOrientation=true;clip.keepOriginalPositionY=true;clip.keepOriginalPositionXZ=true;
             }
             importer.clipAnimations=definitions;importer.SaveAndReimport();
             var clips=AssetDatabase.LoadAllAssetsAtPath(Model).OfType<AnimationClip>().Where(c=>!c.name.StartsWith("__")).ToDictionary(c=>c.name);
-            foreach(string name in new[]{"Idle","Run","Backpedal","Hold","Charge","Throw","Catch","Roll","RollCatch"})
+            foreach(string name in new[]{"Idle","Run","Sprint","Backpedal","Hold","Charge","Throw","Catch","Roll","RollCatch","Punch"})
                 if(!clips.ContainsKey(name))throw new System.Exception("Missing animation: "+name+" / imported: "+string.Join(", ",clips.Keys));
             string controllerPath=Art+"P90RoundHuman.controller";
             var controller=AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
@@ -51,7 +51,8 @@ namespace DodgeballPrototype.Editor
             var direction=AssetDatabase.LoadAllAssetsAtPath(controllerPath).OfType<BlendTree>().FirstOrDefault(t=>t.name=="Forward and backward stride");
             if(!direction){direction=new BlendTree{name="Forward and backward stride"};AssetDatabase.AddObjectToAsset(direction,controller);}
             direction.blendType=BlendTreeType.Simple1D;direction.blendParameter="Backwards";direction.useAutomaticThresholds=false;
-            direction.children=new[]{new ChildMotion{motion=clips["Run"],threshold=0,timeScale=1},new ChildMotion{motion=clips["Backpedal"],threshold=1,timeScale=1}};
+            // "Backwards" is the heading: 0 forward (Sprint, leaning), 1 sideways (Run), 2 backwards (Backpedal).
+            direction.children=new[]{new ChildMotion{motion=clips["Sprint"],threshold=0,timeScale=1},new ChildMotion{motion=clips["Run"],threshold=1,timeScale=1},new ChildMotion{motion=clips["Backpedal"],threshold=2,timeScale=1}};
             move.blendType=BlendTreeType.Simple1D;move.blendParameter="Speed";move.useAutomaticThresholds=false;
             move.children=new[]{new ChildMotion{motion=clips["Idle"],threshold=0,timeScale=1},new ChildMotion{motion=direction,threshold=1,timeScale=1}};
             locomotion.motion=move;locomotion.speedParameter="CycleSpeed";locomotion.speedParameterActive=true;
@@ -73,7 +74,7 @@ namespace DodgeballPrototype.Editor
                 layers[layer].avatarMask=mask;layers[layer].defaultWeight=0;EditorUtility.SetDirty(mask);
             }
             layers[1].stateMachine.defaultState=State(layers[1].stateMachine,"Empty");
-            foreach(string name in new[]{"Hold","Charge","Throw","Catch"})
+            foreach(string name in new[]{"Hold","Charge","Throw","Catch","Punch"})
             {
                 var state=State(layers[1].stateMachine,name);state.motion=clips[name];
                 state.timeParameter="UpperTime";state.timeParameterActive=name!="Hold";
@@ -152,7 +153,7 @@ namespace DodgeballPrototype.Editor
                 float legChange=Quaternion.Angle(runLeg,thigh.localRotation),armChange=Quaternion.Angle(runArm,arm.localRotation);
                 if(legChange>.5f||armChange<5)throw new System.Exception("Upper mask failed: leg="+legChange+", arm="+armChange);
                 var imported=AssetDatabase.LoadAllAssetsAtPath(Model).OfType<AnimationClip>().Where(c=>!c.name.StartsWith("__")).ToArray();
-                foreach(string name in new[]{"Idle","Run","Backpedal","Hold","Charge","Throw","Catch","Roll","RollCatch"})
+                foreach(string name in new[]{"Idle","Run","Sprint","Backpedal","Hold","Charge","Throw","Catch","Roll","RollCatch","Punch"})
                     if(!imported.Any(c=>c.name==name))throw new System.Exception("Missing animation: "+name);
                 var meshes=instance.GetComponentsInChildren<SkinnedMeshRenderer>();var bounds=meshes[0].bounds;
                 foreach(var mesh in meshes)bounds.Encapsulate(mesh.bounds);

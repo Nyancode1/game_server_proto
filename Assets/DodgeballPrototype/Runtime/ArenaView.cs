@@ -29,16 +29,18 @@ namespace DodgeballPrototype
             var floor=Surface(new Color(.12f,.17f,.21f));var wall=Surface(new Color(.28f,.35f,.39f));
             var platform=Surface(new Color(.19f,.29f,.33f));var dark=Surface(new Color(.045f,.065f,.09f));
             var cyan=Surface(Cyan,.5f);var orange=Surface(Coral,.4f);var white=Surface(new Color(.52f,.65f,.68f));
-            float span=ArenaMap.HalfSize*2+1;
+            float span=ArenaMap.HalfSize*2+1,h=ArenaMap.HalfSize;
             Shape("Court",PrimitiveType.Cube,root.transform,new Vector3(0,-.3f,0),new Vector3(span,.6f,span),floor);
+            var palette=new Palette(wall,white,cyan,orange,dark);
             foreach(ArenaBox box in ArenaMap.Boxes)
             {
-                Material surface=box.name.Contains("tower")?dark:box.platform?platform:wall;
-                Shape(box.name,PrimitiveType.Cube,root.transform,ToUnity(box.center),ToUnity(box.size),surface);
-                if(box.platform)
-                    Shape(box.name+" tread",PrimitiveType.Cube,root.transform,ToUnity(box.center)+Vector3.up*(box.size.y*.5f+.018f),new Vector3(box.size.x,.035f,box.size.z),white,false);
-                if(!box.platform)
-                    Shape(box.name+" cap",PrimitiveType.Cube,root.transform,ToUnity(box.center)+Vector3.up*(box.size.y/2+.025f),new Vector3(box.size.x+.035f,.045f,box.size.z+.035f),box.center.x<0?cyan:orange,false);
+                // Boundaries stay simple primitives: a 49 m wall would stretch the kit's panel detail.
+                if(box.name.Contains("boundary")||!Kit(box,root.transform,palette))
+                {
+                    Material accent=box.center.z<0?cyan:box.center.z>0?orange:white;
+                    Shape(box.name,PrimitiveType.Cube,root.transform,ToUnity(box.center),ToUnity(box.size),box.platform?platform:wall);
+                    Shape(box.name+" cap",PrimitiveType.Cube,root.transform,ToUnity(box.center)+Vector3.up*(box.size.y/2+.025f),new Vector3(box.size.x+.035f,.045f,box.size.z+.035f),accent,false);
+                }
             }
             foreach(var ramp in ArenaMap.Ramps)
             {
@@ -46,33 +48,141 @@ namespace DodgeballPrototype
                 var mesh=RampMesh(ramp);go.GetComponent<MeshFilter>().sharedMesh=mesh;
                 go.GetComponent<MeshRenderer>().sharedMaterials=new[]{white,platform};go.GetComponent<MeshCollider>().sharedMesh=mesh;
             }
-            for(int i=-(int)ArenaMap.HalfSize+2;i<=ArenaMap.HalfSize-2;i+=2)
-            {
-                Shape("Court grid X",PrimitiveType.Cube,root.transform,new Vector3(i,.009f,0),new Vector3(.015f,.012f,span-2),dark,false);
-                Shape("Court grid Z",PrimitiveType.Cube,root.transform,new Vector3(0,.009f,i),new Vector3(span-2,.012f,.015f),dark,false);
-            }
-            Shape("Midfield",PrimitiveType.Cube,root.transform,new Vector3(0,.02f,0),new Vector3(span-2,.015f,.055f),white,false);
-            Shape("Cyan baseline",PrimitiveType.Cube,root.transform,new Vector3(0,.02f,-20),new Vector3(span-4,.015f,.11f),cyan,false);
-            Shape("Coral baseline",PrimitiveType.Cube,root.transform,new Vector3(0,.02f,20),new Vector3(span-4,.015f,.11f),orange,false);
-            foreach(float x in new[]{-12f,12f})
-                Shape("Outer route stripe",PrimitiveType.Cube,root.transform,new Vector3(x,.025f,0),new Vector3(.08f,.02f,40),x<0?cyan:orange,false);
+            BuildZones(root.transform,span,dark,white,cyan,orange);
             foreach(V3 point in ArenaMap.BallSpawns)
             {
                 Vector3 p=ToUnity(point);p.y-=ArenaMap.BallRadius;
-                Shape("Ball spawn pad",PrimitiveType.Cylinder,root.transform,p,new Vector3(1.8f,.018f,1.8f),dark,false);
-                Shape("Spawn pad mark",PrimitiveType.Cylinder,root.transform,p+Vector3.up*.025f,new Vector3(.75f,.02f,.75f),white,false);
+                Shape("Ball spawn pad",PrimitiveType.Cylinder,root.transform,p,new Vector3(1.6f,.018f,1.6f),dark,false);
+                Shape("Spawn pad mark",PrimitiveType.Cylinder,root.transform,p+Vector3.up*.025f,new Vector3(.7f,.02f,.7f),white,false);
             }
             for(int i=0;i<4;i++)
             {
-                float x=i%2==0?-20.5f:20.5f,z=i<2?-20.5f:20.5f;
-                Shape("Floodlight mast",PrimitiveType.Cube,root.transform,new Vector3(x,3,z),new Vector3(.16f,6,.16f),dark,false);
-                Shape("Floodlight",PrimitiveType.Cube,root.transform,new Vector3(x,6,z),new Vector3(.9f,.15f,.45f),white,false);
+                float x=i%2==0?-h+1.5f:h-1.5f,z=i<2?-h+1.5f:h-1.5f;
+                Shape("Floodlight mast",PrimitiveType.Cube,root.transform,new Vector3(x,4,z),new Vector3(.2f,8,.2f),dark,false);
+                Shape("Floodlight",PrimitiveType.Cube,root.transform,new Vector3(x,8,z),new Vector3(1.2f,.18f,.6f),white,false);
             }
             var lighting=new GameObject("Arena Sun");lighting.transform.SetParent(root.transform);lighting.transform.rotation=Quaternion.Euler(48,-35,0);
             var light=lighting.AddComponent<Light>();light.type=LightType.Directional;light.color=new Color(.93f,.96f,1);light.intensity=1.8f;light.shadows=LightShadows.Soft;
             RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Flat;RenderSettings.ambientLight=new Color(.5f,.57f,.65f);
-            RenderSettings.fog=true;RenderSettings.fogColor=new Color(.055f,.085f,.12f);RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogStartDistance=50;RenderSettings.fogEndDistance=120;
+            RenderSettings.fog=true;RenderSettings.fogColor=new Color(.055f,.085f,.12f);RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogStartDistance=60;RenderSettings.fogEndDistance=130;
             return root;
+        }
+        // Each zone gets its own floor so players can tell where they are at a glance:
+        // yard = rusty concrete with hazard stripes, centre = dark steel, plaza = pale tiles, bases = team colour.
+        static void BuildZones(Transform root,float span,Material dark,Material white,Material cyan,Material coral)
+        {
+            float h=ArenaMap.HalfSize-.5f;
+            var yard=Surface(new Color(.22f,.16f,.11f));var plaza=Surface(new Color(.38f,.42f,.45f));var steel=Surface(new Color(.1f,.13f,.17f));
+            var baseA=Surface(new Color(.06f,.2f,.24f));var baseB=Surface(new Color(.26f,.1f,.09f));
+            var hazard=Surface(new Color(.95f,.68f,.12f),.25f);var groove=Surface(new Color(.27f,.31f,.34f));var rust=Surface(new Color(.3f,.2f,.13f));
+            var water=Surface(new Color(.12f,.5f,.75f),.35f);
+            Shape("Floor yard",PrimitiveType.Cube,root,new Vector3(-(9+h)/2,.003f,0),new Vector3(h-9,.006f,30),yard,false);
+            Shape("Floor centre",PrimitiveType.Cube,root,new Vector3(0,.003f,0),new Vector3(18,.006f,30),steel,false);
+            Shape("Floor plaza",PrimitiveType.Cube,root,new Vector3((9+h)/2,.003f,0),new Vector3(h-9,.006f,30),plaza,false);
+            Shape("Floor base south",PrimitiveType.Cube,root,new Vector3(0,.003f,-(15+h)/2),new Vector3(2*h,.006f,h-15),baseA,false);
+            Shape("Floor base north",PrimitiveType.Cube,root,new Vector3(0,.003f,(15+h)/2),new Vector3(2*h,.006f,h-15),baseB,false);
+            // Yard: concrete slab seams and hazard stripes at both entrances.
+            for(float x=-h+3;x<-9;x+=3)Shape("Yard seam",PrimitiveType.Cube,root,new Vector3(x,.008f,0),new Vector3(.05f,.006f,30),rust,false);
+            foreach(float z in new[]{-14.6f,14.6f})
+                for(float x=-h+.5f;x<-9.5f;x+=1.2f)
+                    Shape("Yard hazard stripe",PrimitiveType.Cube,root,new Vector3(x,.009f,z),new Vector3(.55f,.006f,.5f),hazard,false);
+            // Centre: steel plate grid and the lane markings toward each ramp.
+            for(float x=-8;x<=8;x+=2)Shape("Centre plate X",PrimitiveType.Cube,root,new Vector3(x,.008f,0),new Vector3(.03f,.006f,30),dark,false);
+            for(float z=-14;z<=14;z+=2)Shape("Centre plate Z",PrimitiveType.Cube,root,new Vector3(0,.008f,z),new Vector3(18,.006f,.03f),dark,false);
+            Shape("South ramp lane",PrimitiveType.Cube,root,new Vector3(0,.01f,-12),new Vector3(.12f,.006f,6),cyan,false);
+            Shape("North ramp lane",PrimitiveType.Cube,root,new Vector3(0,.01f,12),new Vector3(.12f,.006f,6),coral,false);
+            // Plaza: 1.5 m tile grid and shallow water inside the fountain rim.
+            for(float x=9+1.5f;x<h;x+=1.5f)Shape("Plaza tile X",PrimitiveType.Cube,root,new Vector3(x,.008f,0),new Vector3(.035f,.006f,30),groove,false);
+            for(float z=-15+1.5f;z<15;z+=1.5f)Shape("Plaza tile Z",PrimitiveType.Cube,root,new Vector3((9+h)/2,.008f,z),new Vector3(h-9,.006f,.035f),groove,false);
+            Shape("Fountain water",PrimitiveType.Cube,root,new Vector3(17,.12f,0),new Vector3(4.4f,.02f,5.2f),water,false);
+            // Bases: team baseline in front of the half walls.
+            Shape("South baseline",PrimitiveType.Cube,root,new Vector3(0,.012f,-15.2f),new Vector3(2*h,.006f,.12f),cyan,false);
+            Shape("North baseline",PrimitiveType.Cube,root,new Vector3(0,.012f,15.2f),new Vector3(2*h,.006f,.12f),coral,false);
+        }
+        sealed class Palette
+        {
+            public readonly Material wall,trim,cyan,coral,dark;
+            public readonly Material[] containers;public readonly Material wood,woodLight,stone,stoneLight,gold,lamp,pole;
+            public Palette(Material wall,Material trim,Material cyan,Material coral,Material dark)
+            {
+                this.wall=wall;this.trim=trim;this.cyan=cyan;this.coral=coral;this.dark=dark;
+                containers=new[]{Surface(new Color(.62f,.24f,.12f)),Surface(new Color(.15f,.38f,.55f)),Surface(new Color(.72f,.52f,.14f))};
+                wood=Surface(new Color(.45f,.3f,.17f));woodLight=Surface(new Color(.6f,.42f,.24f));
+                stone=Surface(new Color(.62f,.64f,.66f));stoneLight=Surface(new Color(.8f,.81f,.82f));
+                gold=Surface(new Color(.95f,.72f,.25f),.6f);lamp=Surface(new Color(1,.9f,.65f),2.2f);pole=Surface(new Color(.25f,.28f,.31f));
+            }
+        }
+        static string KindOf(ArenaBox box)
+        {
+            string n=box.name.ToLowerInvariant();
+            if(n.Contains("container"))return "Container";
+            if(n.Contains("crate"))return "Crate";
+            if(n.Contains("bridge"))return "Bridge";
+            if(n.Contains("half wall"))return "HalfWall";
+            if(n.Contains("fountain rim"))return "FountainRim";
+            if(n.Contains("statue"))return "Statue";
+            if(n.Contains("lamp"))return "LampPost";
+            if(n.Contains("bench"))return "Bench";
+            if(n.Contains("tower"))return "Tower";
+            if(n.Contains("barricade"))return "Barricade";
+            return box.platform?"Platform":"Wall";
+        }
+        // Blender kit piece (ArtSource/Blender/build_p90_arena_kit.py) fitted exactly onto a collision box.
+        // The collider stays the plain box, so the camera and the server see the same shape.
+        static bool Kit(ArenaBox box,Transform parent,Palette pal)
+        {
+            string kind=KindOf(box);
+            var prefab=Resources.Load<GameObject>("ArenaKit/"+kind);
+            if(!prefab)return false;
+            // holder (position) -> fit (non-uniform scale on world axes) -> turn (90 degrees for Z-long boxes) -> model.
+            // Scaling a parent with no rotation stretches along the box's own axes, whatever rotation the FBX
+            // import put on the model; scaling the model directly would stretch its local axes instead.
+            var holder=new GameObject(box.name);holder.transform.SetParent(parent,false);holder.transform.localPosition=ToUnity(box.center);
+            var fit=new GameObject("Fit").transform;fit.SetParent(holder.transform,false);
+            var turn=new GameObject("Turn").transform;turn.SetParent(fit,false);
+            var model=Object.Instantiate(prefab,turn,false);model.name=kind;
+            Vector3 size=ToUnity(box.size);
+            // Long pieces are modelled along X; a box running along Z uses the model turned 90 degrees.
+            bool directional=kind=="Wall"||kind=="Container"||kind=="Bridge"||kind=="HalfWall"||kind=="FountainRim"||kind=="Bench"||kind=="Barricade";
+            if(directional&&size.z>size.x*1.2f)turn.localRotation=Quaternion.Euler(0,90,0);
+            if(!MeasuredBounds(model.transform,out Bounds bounds)||bounds.size.x<.001f||bounds.size.y<.001f||bounds.size.z<.001f){Object.Destroy(holder);return false;}
+            fit.localScale=new Vector3(size.x/bounds.size.x,size.y/bounds.size.y,size.z/bounds.size.z);
+            if(MeasuredBounds(model.transform,out bounds))fit.position+=holder.transform.position-bounds.center;
+            Material team=box.center.z<-.5f?pal.cyan:box.center.z>.5f?pal.coral:pal.trim;
+            Material baseM=pal.wall,trimM=pal.trim,accentM=team,darkM=pal.dark;
+            switch(kind)
+            {
+                case "Container":{int i=Mathf.Abs(Mathf.RoundToInt(box.center.x*3+box.center.z*7))%3;baseM=pal.containers[i];trimM=pal.containers[(i+1)%3];accentM=pal.trim;break;}
+                case "Crate":baseM=pal.wood;trimM=pal.woodLight;break;
+                case "FountainRim":baseM=pal.stone;trimM=pal.stoneLight;break;
+                case "Statue":baseM=pal.stone;trimM=pal.stoneLight;accentM=pal.gold;break;
+                case "LampPost":trimM=pal.pole;accentM=pal.lamp;break;
+                case "Bench":trimM=pal.woodLight;break;
+                case "Bridge":accentM=pal.trim;break;
+            }
+            foreach(var r in model.GetComponentsInChildren<Renderer>())
+            {
+                var materials=r.sharedMaterials;
+                for(int i=0;i<materials.Length;i++)
+                {
+                    string n=materials[i]?materials[i].name:"";
+                    materials[i]=n.Contains("Accent")?accentM:n.Contains("Trim")?trimM:n.Contains("Dark")?darkM:baseM;
+                }
+                r.sharedMaterials=materials;r.gameObject.layer=2;
+            }
+            var collider=holder.AddComponent<BoxCollider>();collider.size=ToUnity(box.size);
+            if(kind=="LampPost")
+            {
+                var bulb=new GameObject("Lamp light").AddComponent<Light>();bulb.transform.SetParent(holder.transform,false);
+                bulb.transform.localPosition=new Vector3(0,box.size.y*.5f-.3f,0);bulb.type=LightType.Point;bulb.range=9;bulb.intensity=2.5f;bulb.color=new Color(1,.88f,.65f);
+            }
+            return true;
+        }
+        static bool MeasuredBounds(Transform model,out Bounds bounds)
+        {
+            bounds=new Bounds();bool first=true;
+            foreach(var r in model.GetComponentsInChildren<Renderer>()){if(first){bounds=r.bounds;first=false;}else bounds.Encapsulate(r.bounds);}
+            return !first;
         }
         static Mesh RampMesh(ArenaRamp ramp)
         {
