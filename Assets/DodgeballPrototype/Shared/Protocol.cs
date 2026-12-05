@@ -55,6 +55,9 @@ namespace DodgeballPrototype
         public V3 wallNormal;
         public int wallClings, wallDashCount, cancelCount;
         public bool wallDashing, throwCancelled;
+        // Knockback from a shockwave: horizontal velocity that fades out over knockLeft seconds.
+        public float knockLeft;
+        public V3 knockVelocity;
         public bool grounded = true, charging, catchArmed;
         public double echoedTime;
     }
@@ -94,6 +97,10 @@ namespace DodgeballPrototype
         // Ball bounce event (walls, floor, players): clients play the thud once per id.
         public int bounceId;
         public float bounceSpeed;
+        // Shockwave event: a point-blank hit blasts nearby players away. Clients draw it once per id.
+        public int shockId;
+        public V3 shockPosition;
+        public float shockTime;
         public float time, roundTime, phaseLeft;
         // waiting, countdown, playing, roundOver, matchOver
         public string phase = "waiting", notice = "WAITING FOR TWO PLAYERS";

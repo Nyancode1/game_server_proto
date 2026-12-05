@@ -121,6 +121,7 @@ hud.rival=RIVAL
 hud.max=MAX!
 hud.cancelled=Throw cancelled
 hud.wallDash=WALL DASH!
+hud.shock=SHOCKWAVE!
 hud.rally=RALLY {0}
 hud.heat1=HOT BALL
 hud.heat2=BLAZING BALL

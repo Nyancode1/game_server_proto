@@ -9,6 +9,9 @@ namespace DodgeballPrototype
         Material material;Texture2D texture;bool flying;
         GameObject explosionRoot;ParticleSystem explosion,smoke,flash;LineRenderer shockwave;Light explosionLight;
         float explosionAge=10;int lastExplosion=-1,lastOwner;bool visible=true;
+        // Point-blank hit shockwave: two expanding rings and a light flash at the impact.
+        GameObject shockRoot;LineRenderer shockRing,shockRingInner;Light shockLight;float shockAge=10;int lastShock=-1;
+        public const float ShockVisualSeconds=.45f;
         public void Initialize(TrailRenderer existing)
         {
             material=new Material(Resources.Load<Material>("P90Trail"));
@@ -30,6 +33,9 @@ namespace DodgeballPrototype
             shockwave.useWorldSpace=false;shockwave.loop=true;shockwave.positionCount=64;shockwave.sharedMaterial=material;shockwave.enabled=false;
             for(int i=0;i<64;i++){float angle=i*Mathf.PI*2/64;shockwave.SetPosition(i,new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle)));}
             explosionLight=explosionRoot.AddComponent<Light>();explosionLight.color=new Color(1,.35f,.05f);explosionLight.range=5;explosionLight.enabled=false;
+            shockRoot=new GameObject("Hit shockwave");shockRoot.transform.SetParent(transform.parent,false);
+            shockRing=Ring("Shock ring",shockRoot.transform);shockRingInner=Ring("Shock ring inner",shockRoot.transform);
+            shockLight=shockRoot.AddComponent<Light>();shockLight.color=new Color(.7f,.9f,1f);shockLight.range=7;shockLight.enabled=false;
             var emission=sparks.emission;emission.rateOverTime=38;
             var shape=sparks.shape;shape.enabled=true;shape.shapeType=ParticleSystemShapeType.Sphere;shape.radius=.08f;
             var seamMaterial=ArenaView.Surface(new Color(.12f,.055f,.015f));
@@ -42,6 +48,31 @@ namespace DodgeballPrototype
                 {float a=i*Mathf.PI*2/48;Vector3 p=new Vector3(Mathf.Cos(a),Mathf.Sin(a),0)*.503f;
                     if(axis==1)p=new Vector3(p.x,0,p.y);if(axis==2)p=new Vector3(0,p.x,p.y);line.SetPosition(i,p);}
             }
+        }
+        LineRenderer Ring(string name,Transform parent)
+        {
+            var ring=new GameObject(name).AddComponent<LineRenderer>();ring.transform.SetParent(parent,false);
+            ring.useWorldSpace=false;ring.loop=true;ring.positionCount=72;ring.sharedMaterial=material;ring.enabled=false;
+            ring.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            for(int i=0;i<72;i++){float angle=i*Mathf.PI*2/72;ring.SetPosition(i,new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle)));}
+            return ring;
+        }
+        public void ObserveShock(WorldState world)
+        {
+            if(lastShock<0){lastShock=world.shockId;return;}
+            if(lastShock==world.shockId)return;
+            lastShock=world.shockId;
+            if(world.time-world.shockTime>1)return;
+            Vector3 position=ArenaView.ToUnity(world.shockPosition);
+            shockRoot.transform.position=new Vector3(position.x,Mathf.Max(.15f,position.y-.6f),position.z);shockAge=0;
+            explosion.Play();flash.Play();
+            for(int i=0;i<36;i++)
+            {
+                Vector3 dir=Random.onUnitSphere;dir.y=Mathf.Abs(dir.y)*.4f;
+                explosion.Emit(new ParticleSystem.EmitParams{position=position,velocity=dir.normalized*Random.Range(5f,9f),
+                    startColor=Color.Lerp(new Color(.5f,.85f,1f),Color.white,Random.value),startSize=Random.Range(.06f,.14f),startLifetime=Random.Range(.2f,.45f)},1);
+            }
+            flash.Emit(new ParticleSystem.EmitParams{position=position,velocity=Vector3.zero,startColor=new Color(.75f,.92f,1f),startSize=2.6f,startLifetime=.14f},1);
         }
         void ConfigureTrail(TrailRenderer trail,float width,float time)
         {
@@ -111,11 +142,23 @@ namespace DodgeballPrototype
             var light=GetComponent<Light>();if(light)light.enabled=value;
             if(!value){heldGrip=null;Clear();outer.emitting=core.emitting=false;}
         }
-        public void ResetPresentation(){lastExplosion=-1;heldGrip=null;lastOwner=0;flying=false;Clear();}
+        public void ResetPresentation(){lastShock=-1;lastExplosion=-1;heldGrip=null;lastOwner=0;flying=false;Clear();}
         public void Clear(){if(outer)outer.Clear();if(core)core.Clear();if(sparks)sparks.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);}
         void LateUpdate()
         {
             if(heldGrip&&visible)transform.position=heldGrip.position;
+            shockAge+=Time.deltaTime;bool shocking=shockAge<ShockVisualSeconds;float k=shockAge/ShockVisualSeconds;
+            shockRing.enabled=shockRingInner.enabled=shocking;shockLight.enabled=shockAge<.18f;
+            if(shocking)
+            {
+                float eased=1-(1-k)*(1-k);
+                shockRing.transform.localScale=Vector3.one*Mathf.Lerp(.3f,GameSimulation.ShockRadius,eased);
+                shockRingInner.transform.localScale=Vector3.one*Mathf.Lerp(.2f,GameSimulation.ShockRadius*.6f,eased);
+                shockRing.widthMultiplier=.22f*(1-k);shockRingInner.widthMultiplier=.12f*(1-k);
+                shockRing.startColor=shockRing.endColor=new Color(.6f,.9f,1f,1-k);
+                shockRingInner.startColor=shockRingInner.endColor=new Color(1,1,1,.8f*(1-k));
+                shockLight.intensity=6*Mathf.Clamp01(1-shockAge/.18f);
+            }
             explosionAge+=Time.deltaTime;bool active=explosionAge<.5f;shockwave.enabled=active;explosionLight.enabled=explosionAge<.2f;
             if(active)
             {
@@ -125,6 +168,6 @@ namespace DodgeballPrototype
                 explosionLight.intensity=5*Mathf.Clamp01(1-explosionAge/.2f);
             }
         }
-        void OnDestroy(){if(explosionRoot)Destroy(explosionRoot);if(material)Destroy(material);if(texture)Destroy(texture);}
+        void OnDestroy(){if(shockRoot)Destroy(shockRoot);if(explosionRoot)Destroy(explosionRoot);if(material)Destroy(material);if(texture)Destroy(texture);}
     }
 }

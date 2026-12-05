@@ -41,7 +41,7 @@ namespace DodgeballPrototype
         // HUD
         TMP_Text myName,rivalName,score,round,bigText,subText,toast,delay,powerValue,holdLabel,ballHint,aimPower,heatLabel;
         Image[] myLives,rivalLives;Image hurtOverlay,powerFill,holdFill,aimRing,aimRingBack,heatDot;RectTransform meter,target,ballChip,heatBadge;
-        int lastCancel,lastWallDash,lastHeat;
+        int lastCancel,lastWallDash,lastHeat,lastShockToast=-1;
         Ability roll,catchBall,punch,field;
         float toastTime=-10,goTime=-10,hurt;int lastHp=2,myWinsBefore,rivalWinsBefore;string lastPhase="";
         int lastDodge,lastCatch,lastPunch;bool countersPrimed;
@@ -601,9 +601,10 @@ namespace DodgeballPrototype
                 if(me.wallDashCount>lastWallDash)ShowToast("hud.wallDash",Cyan);
                 int heat=GameSimulation.HeatLevel(game.World.rally);
                 if(heat>lastHeat)ShowToast("hud.heat"+heat+".up",BallFlightVfx.HeatColor(heat));
+                if(game.World.shockId!=lastShockToast&&lastShockToast>=0)ShowToast("hud.shock",new Color(.6f,.9f,1f));
             }
             lastDodge=me.dodgeCount;lastCatch=me.catchSuccessCount;lastPunch=me.punchHitCount;
-            lastCancel=me.cancelCount;lastWallDash=me.wallDashCount;lastHeat=GameSimulation.HeatLevel(game.World.rally);countersPrimed=true;
+            lastCancel=me.cancelCount;lastWallDash=me.wallDashCount;lastHeat=GameSimulation.HeatLevel(game.World.rally);lastShockToast=game.World.shockId;countersPrimed=true;
             float age=Time.unscaledTime-toastTime;
             toast.alpha=age<1.6f?1:Mathf.Clamp01(1-(age-1.6f)/.4f);
         }

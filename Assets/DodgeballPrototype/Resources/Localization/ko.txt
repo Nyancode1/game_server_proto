@@ -121,6 +121,7 @@ hud.rival=상대
 hud.max=최대!
 hud.cancelled=던지기 취소
 hud.wallDash=벽 대쉬!
+hud.shock=충격파!
 hud.rally=랠리 {0}
 hud.heat1=뜨거운 공
 hud.heat2=불타는 공

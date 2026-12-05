@@ -36,6 +36,11 @@ namespace DodgeballPrototype
         public const float FreeBallGravity = 14f, FreeBallDrag = .55f;
         // Impact bounce: the ball keeps this much of its speed off a wall (or the floor) and off a player it hits.
         public const float WallBounce = .42f, PlayerBounce = .3f, FloorBounce = .38f, MinFloorBounceSpeed = 3.5f;
+        // A body hit keeps this share of the ball's sideways (curve) motion, so a curve glances off in its own direction.
+        public const float GlanceKeep = .55f;
+        // Shockwave: a hit landed while the thrower is within ShockRange of the victim blasts everyone within
+        // ShockRadius of the impact away. The victim flies at ShockPush, the thrower at ShockSelfPush.
+        public const float ShockRange = 6f, ShockRadius = 5f, ShockPush = 15f, ShockSelfPush = 8f, ShockSeconds = .4f, ShockLift = 5f;
         public readonly WorldState State = new WorldState();
         readonly Dictionary<int, InputCommand> inputs = new Dictionary<int, InputCommand>();
         readonly Dictionary<int, float> lastInput = new Dictionary<int, float>();
@@ -116,6 +121,14 @@ namespace DodgeballPrototype
         // One tick of walking/rolling, jumping and wall grabbing. Shared with client prediction.
         public static void Locomote(PlayerState p,V3 walk,float dt,bool jump)
         {
+            if(p.knockLeft>0)
+            {
+                // Knockback replaces walking and rolling until it fades out.
+                float fade=p.knockLeft/ShockSeconds;p.knockLeft=Math.Max(0,p.knockLeft-dt);
+                ArenaMap.Move(p,p.knockVelocity*(fade*dt),dt,false);
+                if(p.grounded)p.wallClings=0;
+                return;
+            }
             if(p.clingLeft>0)
             {
                 p.clingLeft=Math.Max(0,p.clingLeft-dt);p.verticalSpeed=0;p.grounded=false;p.dashLeft=0;
@@ -399,11 +412,15 @@ namespace DodgeballPrototype
                 else
                 {
                     Damage(hitPlayer,"HIT");
-                    // Pop back off the body: away from the chest, with a little lift.
-                    V3 away=b.position-(hitPlayer.position+new V3(0,1.05f,0));away.y*=.3f;
-                    away=away.Length>.01f?away.Normalized:incoming.Normalized*-1;
-                    V3 rebound=Reflect(incoming,away);if(V3.Dot(rebound,away)<0)rebound=away*rebound.Length;
-                    DropBall(rebound*PlayerBounce+new V3(0,2.5f,0));
+                    PlayerState thrower=Player(b.thrower);
+                    // Split the impact into "straight at the body" and "sideways along the curve". A curved ball keeps
+                    // most of its sideways motion and glances off that way; a straight throw pops back a little.
+                    V3 straight=b.curveInitialized?hitPlayer.position-b.curveStart:incoming;straight.y=0;
+                    straight=straight.Length>.01f?straight.Normalized:new V3(0,0,1);
+                    V3 flat=new V3(incoming.x,0,incoming.z);float along=V3.Dot(flat,straight);
+                    V3 side=flat-straight*along;
+                    DropBall(side*GlanceKeep-straight*(Math.Max(0,along)*PlayerBounce*.6f)+new V3(0,2.5f,0));
+                    if(thrower!=null&&Flat(thrower.position-hitPlayer.position)<=ShockRange)Shockwave(b.position,flat,hitPlayer,thrower);
                 }
             }
             else if(wall)
@@ -473,6 +490,23 @@ namespace DodgeballPrototype
             if(caught){State.rally++;p.catchSuccessCount++;p.bonusLeft=1;p.catchCooldown=.25f;Say(p.name+" / PERFECT CATCH! COUNTER NOW");}
             else Say(p.name+" HAS THE BALL / "+HoldSeconds+" SECONDS");
         }
+        // Point-blank hit: the impact blasts the victim along the ball's travel and shoves the thrower back.
+        void Shockwave(V3 at,V3 travel,PlayerState victim,PlayerState thrower)
+        {
+            State.shockId++;State.shockPosition=at;State.shockTime=State.time;
+            travel.y=0;travel=travel.Length>.01f?travel.Normalized:V3.Forward(thrower.yaw);
+            foreach(var p in State.players)
+            {
+                V3 away=p.position-at;away.y=0;float distance=away.Length;
+                if(p!=victim&&distance>ShockRadius)continue;
+                V3 direction=p==victim?travel:distance>.05f?away/distance:travel*-1;
+                float push=p==victim?ShockPush:ShockSelfPush*(1-.5f*distance/ShockRadius);
+                p.knockVelocity=direction*push;p.knockLeft=ShockSeconds;p.dashLeft=0;p.wallDashing=false;p.clingLeft=0;
+                p.verticalSpeed=Math.Max(p.verticalSpeed,p==victim?ShockLift:ShockLift*.5f);p.grounded=false;
+                p.charging=false;p.charge=0;
+            }
+            Say(thrower.name+" / SHOCKWAVE!");
+        }
         static V3 Reflect(V3 v,V3 n){return v-n*(2*V3.Dot(v,n));}
         void Bounce(float speed){State.bounceId++;State.bounceSpeed=speed;}
         void DropBall(){DropBall(new V3(0,1.3f,0));}
@@ -516,7 +550,7 @@ namespace DodgeballPrototype
                 p.yaw=p.id==1?0:180;p.pitch=0;p.dashLeft=p.dashCooldown=p.catchLeft=p.catchCooldown=p.stunLeft=0;
                 p.charge=p.bonusLeft=p.fakeLeft=p.invulnerableLeft=p.throwLeft=0;p.charging=p.catchArmed=false;
                 p.punchLeft=p.punchCooldown=p.skillCooldown=0;
-                p.clingLeft=0;p.wallClings=0;p.wallDashing=p.throwCancelled=false;
+                p.clingLeft=0;p.wallClings=0;p.wallDashing=p.throwCancelled=false;p.knockLeft=0;p.knockVelocity=new V3();
                 inputs[p.id]=new InputCommand{yaw=p.yaw,sequence=p.ack};
             }
             State.rally=State.rallyThrower=0;

@@ -112,6 +112,7 @@ internal static class SimulationTests
             CheckThrowCancel();
             CheckRallyHeat();
             CheckBounce();
+            CheckShockwave();
             Console.WriteLine("PASS: "+passed+" simulation checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
@@ -502,12 +503,43 @@ internal static class SimulationTests
         g=Ready();var b=g.Player(2);g.Player(1).position=new V3(11,0,-8);b.position=new V3(11,0,0);
         g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-2.5f),velocity=new V3(0,0,25)};
         for(int i=0;i<10&&g.State.ball.mode=="flying";i++)g.Step();
-        Check(b.hp==1&&g.State.ball.mode=="falling"&&g.State.ball.velocity.z< -3&&g.State.ball.velocity.y>0,"A body hit bounces the ball back off the player (vz="+g.State.ball.velocity.z.ToString("0.0")+")");
+        Check(b.hp==1&&g.State.ball.mode=="falling"&&g.State.ball.velocity.z< -1&&g.State.ball.velocity.y>0,"A straight body hit pops the ball back a little (vz="+g.State.ball.velocity.z.ToString("0.0")+")");
+        // Curved throw: aimed 40 degrees to the right of a target 14 m away, it hooks left into the body and
+        // glances off further left (the way the curve was bending), not back to the thrower.
+        g=Ready();var a=g.Player(1);b=g.Player(2);a.position=new V3(0,6,-10);b.position=new V3(0,6,4);
+        g.State.ball=new BallState{mode="held",owner=1,holdLeft=5};a.charge=1;
+        g.Submit(1,new InputCommand{sequence=1,yaw=40,throwBall=true,cameraPosition=new V3(-2.5f,7.5f,-13.5f)});g.Step();
+        bool curveLocked=g.State.ball.target==2;
+        for(int i=0;i<120&&g.State.ball.mode=="flying";i++){a.position.y=b.position.y=6;a.verticalSpeed=b.verticalSpeed=0;g.Step();}
+        V3 glance=g.State.ball.velocity;
+        Check(curveLocked&&b.hp==1&&glance.x< -4&&Math.Abs(glance.x)>Math.Abs(glance.z),"A curved hit glances off along the curve (v="+glance.x.ToString("0.0")+","+glance.z.ToString("0.0")+")");
         // A slow loose ball rolling into a wall just stops against it.
         g=Ready();g.Player(1).position=new V3(-18,0,-18);g.Player(2).position=new V3(-18,0,18);
         g.State.ball=new BallState{mode="falling",position=new V3(22.6f,.4f,-14),velocity=new V3(2.5f,0,0),bounces=2};
         for(int i=0;i<30;i++)g.Step();
         Check(g.State.ball.position.x<=23.5f-ArenaMap.BallRadius+.01f&&g.State.ball.position.x>22.5f,"A slow loose ball stops against a wall without bouncing");
+    }
+    static void CheckShockwave()
+    {
+        // Point-blank: thrower 3 m away. Both get blasted apart, the victim harder.
+        var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(11,0,-3);b.position=new V3(11,0,0);
+        int shocks=g.State.shockId;
+        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-1.8f),velocity=new V3(0,0,25)};
+        for(int i=0;i<6&&g.State.ball.mode=="flying";i++)g.Step();
+        Check(b.hp==1&&g.State.shockId==shocks+1&&b.knockLeft>0&&a.knockLeft>0,"A point-blank hit sends out a shockwave");
+        for(int i=0;i<60;i++)g.Step();
+        Check(b.position.z>2.5f&&a.position.z< -3.8f&&a.position.z>b.position.z-12,"The shockwave throws the victim back and shoves the thrower ("+a.position.z.ToString("0.0")+" / "+b.position.z.ToString("0.0")+")");
+        Check(b.grounded&&a.grounded&&b.knockLeft==0,"Both land after the blast");
+        // Far hit: no shockwave.
+        g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,-12);b.position=new V3(11,0,0);shocks=g.State.shockId;
+        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-1.8f),velocity=new V3(0,0,25)};
+        for(int i=0;i<6&&g.State.ball.mode=="flying";i++)g.Step();
+        Check(b.hp==1&&g.State.shockId==shocks&&b.knockLeft==0,"A long-range hit makes no shockwave");
+        // The blast cannot push a player through a wall (east boundary face x=23.5).
+        g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(19,0,-14);b.position=new V3(22,0,-14);
+        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(20.6f,1.05f,-14),velocity=new V3(25,0,0)};
+        for(int i=0;i<60;i++)g.Step();
+        Check(b.position.x<=23.5f-ArenaMap.PlayerRadius+.01f&&b.hp==1,"The blast stops at walls");
     }
     static GameSimulation Ready(){var g=new GameSimulation(42);g.AddPlayer(1,"CYAN");g.AddPlayer(2,"CORAL");for(int i=0;i<182;i++)g.Step();return g;}
     // The v4 map is built on these movement facts (ArtSource/MapDesign/arena-v4-measured.png).

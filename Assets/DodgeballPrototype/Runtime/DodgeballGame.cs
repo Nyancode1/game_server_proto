@@ -18,7 +18,7 @@ namespace DodgeballPrototype
         public Vector2 TargetScreen {get;private set;}
         // Throw charge shown on the HUD: counted on this client from the mouse so the bar never lags the snapshots.
         public float ChargeShown {get;private set;}
-        bool cancelHeld;
+        bool cancelHeld;int lastShockSeen=-1;
         public float StateAge {get;private set;}
         public string Status {get;private set;}="Same Wi-Fi / LAN: create a room, or join a nearby room.";
         public bool MenuOpen {get;private set;}=true;
@@ -321,6 +321,7 @@ namespace DodgeballPrototype
             }
             predicted.stunLeft=me.stunLeft;predicted.dashLeft=me.dashLeft;predicted.dashDirection=me.dashDirection;predicted.charging=me.charging;
             predicted.wallDashing=me.wallDashing;predicted.clingLeft=me.clingLeft;predicted.wallClings=me.wallClings;predicted.wallNormal=me.wallNormal;
+            predicted.knockLeft=me.knockLeft;predicted.knockVelocity=me.knockVelocity;
             if(me.hp<oldHp)visualShake=.3f;oldHp=me.hp;lastRound=World.round;
             bool active=World.phase!="waiting";
             if(active&&!wasPlaying&&!smoke)SetMenu(false);
@@ -436,7 +437,9 @@ namespace DodgeballPrototype
                 avatar.Update(p,World.ball,target,ViewCamera,dt,p.id==LocalId,p.id==LocalId?yaw:p.yaw);
                 if(p.id==LocalId){traveled+=Vector3.Distance(lastPosition,target);lastPosition=target;}
             }
-            ballFx.ObserveExplosion(World);fieldFx.Observe(World);
+            ballFx.ObserveExplosion(World);ballFx.ObserveShock(World);fieldFx.Observe(World);
+            var self=LocalPlayer;if(self!=null&&World.shockId!=lastShockSeen&&lastShockSeen>=0&&self.knockLeft>0)visualShake=Mathf.Max(visualShake,.4f);
+            lastShockSeen=World.shockId;
             BallState b=World.ball;Vector3 pos=ArenaView.ToUnity(b.position);
             Transform grip=null;
             if(b.mode=="held"&&avatars.TryGetValue(b.owner,out var holder))
