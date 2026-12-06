@@ -131,6 +131,10 @@ namespace DodgeballPrototype
         public BallState ball2 = new BallState{mode="off"};
         // Room settings (host): balls 1-2, rounds needed to win 1-3, ranked on/off.
         public int hostId, ballCount = 1, roundsToWin = 2;
+        // Map being played (ArenaMap.Layouts index) and the host's pick: a map index, or -1 for a random map each match.
+        public int map, mapChoice;
+        // Ball model (Cosmetics.Balls index) the host picked for the room.
+        public int ballSkin;
         public bool ranked = true;
         // Team round wins, and the team that won the last finished match (matchId counts finished matches).
         public int winsA, winsB, matchId, winnerTeam;

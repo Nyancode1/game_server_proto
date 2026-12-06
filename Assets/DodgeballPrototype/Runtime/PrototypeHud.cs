@@ -48,20 +48,23 @@ namespace DodgeballPrototype
         int lastDodge,lastCatch,lastPunch;bool countersPrimed;
 
         // Room lobby, results and profile / shop pieces.
-        sealed class LobbySlot{public RectTransform root;public Image band,teamChip,avatar,crown,pill;public TMP_Text teamLabel,number,name,badge,pillLabel,initial;public Button teamButton;public GameObject filled,empty;public int playerId;}
+        sealed class LobbySlot{public RectTransform root;public Image card,mine,band,floor,crown,ready;public RawImage render;public TMP_Text number,name,badge;public GameObject filled,empty;public int playerId;}
         sealed class ResultRow{public RectTransform root;public Image bar,avatar,mvp;public TMP_Text name,sub;public TMP_Text[] cells;}
-        sealed class ShopCard{public RectTransform root;public Image swatch;public TMP_Text name,status;}
-        TMP_Text[] lobbyPills,chatLines;TMP_Text chatNotice,lobbyHint,startTitle,startSub,slotMenuMove,profileSub;
+        sealed class ShopCard{public RectTransform root;public Image swatch;public RawImage icon;public TMP_Text name,status;}
+        TMP_Text[] lobbyPills,chatLines;TMP_Text chatNotice,startTitle,startSub,slotMenuMove,profileSub,teamButtonLabel,mapName,mapTheme,mapMystery;
+        Button teamButton,mapPrevious,mapNext;Image mapRandomChip,mapPicture;RectTransform mapPlan;int planShown=-1,minimapShown=-1;
+        ModelStand[] slotStands;ModelStand previewStand;float previewYaw;
+        Button skinPrevious,skinNext;RawImage skinIcon;TMP_Text skinName;string skinSentFor;
         readonly LobbySlot[] slots=new LobbySlot[4];Button shuffleButton,balanceButton,startButton;TMP_InputField chatField;
         Image[] ballOptions,roundOptions;Image rankedTrack;RectTransform rankedKnob,slotMenu;GameObject slotMenuBlocker;int menuTarget,menuSlot;
         GameObject resultsPage,rewardLevelUp;TMP_Text resultTitle,resultSub,rewardRank,rewardRankDelta,rewardRankInfo,rewardRankDetail,rewardLevel,rewardXp,rewardXpInfo,rewardXpDetail,rewardCoins,rewardCoinsInfo,resultBack;
         Image rewardRankFill,rewardXpFill;readonly ResultRow[] resultRows=new ResultRow[4];int resultsDismissed=-1,resultsOpened=-1;bool profileFromLobby;
-        GameObject profilePage;TMP_Text profileCoins,profileBigName,profileLevel,profileRank,profileRankInfo,profileModes,shopButtonLabel,previewHatName;
-        Image profileAvatar,profileShield,profileRankFill,previewRing,previewBody,previewHead,previewHat,previewTrail;readonly List<Image> ladderChips=new List<Image>();
-        readonly TMP_Text[] profileStats=new TMP_Text[8],recentLabels=new TMP_Text[10];readonly Image[] recentCells=new Image[10],shopTabs=new Image[3];
+        GameObject profilePage;TMP_Text profileCoins,profileBigName,profileLevel,profileRank,profileRankInfo,profileModes,shopButtonLabel;
+        Image profileAvatar,profileShield,profileRankFill;RawImage previewRender;readonly List<Image> ladderChips=new List<Image>();
+        readonly TMP_Text[] profileStats=new TMP_Text[8],recentLabels=new TMP_Text[10];readonly Image[] recentCells=new Image[10],shopTabs=new Image[4];
         readonly ShopCard[] shopCards=new ShopCard[9];Button shopButton;int shopSlot,shopPick;
         // Fixed (north-up, your base at the bottom) minimap and the lock-on ring that holds while charging.
-        RectTransform minimapRotor;readonly List<Image> mapPlayers=new List<Image>(),mapBalls=new List<Image>();
+        RectTransform minimapRotor,minimapPlan;readonly List<Image> mapPlayers=new List<Image>(),mapBalls=new List<Image>();
         Image targetRing,targetChip;TMP_Text targetLabel;
         sealed class MenuEntry{public Image highlight,bar;public TMP_Text label,chevron;}
         sealed class RoomRow{public GameObject root;public Image background,avatar,pill;public TMP_Text name,players,pillLabel,initial;public Button join;public LanRoom room;}
@@ -79,7 +82,7 @@ namespace DodgeballPrototype
             Loc.Changed+=Rebuild;
         }
         void OnDestroy(){Loc.Changed-=Rebuild;if(canvas)Destroy(canvas.gameObject);}
-        void Rebuild(){if(canvas)Destroy(canvas.gameObject);mainEntries.Clear();tabs.Clear();ladderChips.Clear();mapPlayers.Clear();mapBalls.Clear();Build();}
+        void Rebuild(){if(canvas)Destroy(canvas.gameObject);planShown=minimapShown=-1;mainEntries.Clear();tabs.Clear();ladderChips.Clear();mapPlayers.Clear();mapBalls.Clear();Build();}
 
         // Windows fonts so Korean renders: Bahnschrift for Latin and numbers, Malgun Gothic for Hangul.
         static void CreateFonts()
@@ -188,14 +191,14 @@ namespace DodgeballPrototype
             roomCountPill=Rounded(rooms,"Count",pillX,36,32,24,new Color(Cyan.r,Cyan.g,Cyan.b,.14f),12).rectTransform;
             roomCountLabel=Text(roomCountPill,"0",0,0,32,24,13,Cyan,TextAlignmentOptions.Center);
             Text(rooms,Loc.T("find.rooms.desc"),32,70,600,24,15,Muted,TextAlignmentOptions.TopLeft,false);
-            MakeButton(rooms,"↻  "+Loc.T("find.rooms.refresh"),928-32-170,30,170,48,Style.Secondary,game.RefreshRooms);
+            MakeButton(rooms,UiIcons.Tag("refresh")+" "+Loc.T("find.rooms.refresh"),928-32-170,30,170,48,Style.Secondary,game.RefreshRooms);
             for(int i=0;i<rows.Length;i++)rows[i]=Row(rooms,118+i*94,i);
             emptyTitle=Text(rooms,Loc.T("find.rooms.empty"),0,250,928,34,22,Paper,TextAlignmentOptions.Center);
             emptyHint=Text(rooms,Loc.T("find.rooms.emptyHint"),0,290,928,24,15,Muted,TextAlignmentOptions.Center,false);
             Text(rooms,Loc.T("find.rooms.footer"),32,572,640,24,14,Dim,TextAlignmentOptions.TopLeft,false);
-            previousPage=MakeButton(rooms,"‹",928-32-150,556,44,44,Style.Secondary,()=>roomPage--);
+            previousPage=MakeButton(rooms,UiIcons.Tag("prev"),928-32-150,556,44,44,Style.Secondary,()=>roomPage--);
             roomPageLabel=Text(rooms,"",928-32-106,556,62,44,15,Muted,TextAlignmentOptions.Center);
-            nextPage=MakeButton(rooms,"›",928-32-44,556,44,44,Style.Secondary,()=>roomPage++);
+            nextPage=MakeButton(rooms,UiIcons.Tag("next"),928-32-44,556,44,44,Style.Secondary,()=>roomPage++);
         }
         RoomRow Row(RectTransform parent,float y,int slot)
         {
@@ -210,72 +213,137 @@ namespace DodgeballPrototype
         }
         void JoinCode(){if(!game.Busy&&!game.Connected)game.JoinWithCode(codeField.text,game.PlayerName);}
 
-        // Room lobby, KartRider style: one row of four player slots in join order; the slot's colour band shows the
-        // team. Your own slot has a team-change button; the host clicks another slot for move / host / kick.
-        // Below: chat, room settings (host) and the start / ready button. The server decides who may do what.
+        // Room lobby, laid out like the KartRider waiting room: a row of player slots, each showing the player's
+        // own character (real model, bought colour and hat) on a team-coloured card with a READY stamp; the map
+        // panel on the right (map picture, name, host picks the map and the rules); chat at the bottom left,
+        // team / host buttons in the middle and the big start / ready button bottom right.
         void BuildLobbyPage()
         {
             lobbyPage=Group(menuStage,"3 Room Lobby");var p=lobbyPage.transform;
-            Image(p,"Dim",0,0,1600,900,new Color(Backdrop.r,Backdrop.g,Backdrop.b,.86f)).raycastTarget=true;
-            MakeButton(p,"←  "+Loc.T("lobby.leave"),60,44,150,42,Style.Secondary,()=>game.Disconnect());
-            lobbyTitle=Text(p,"",230,38,900,50,38,Paper);lobbyTitle.richText=false;
+            Image(p,"Room backdrop",-400,-200,2400,1300,Hex("070C14")).raycastTarget=true;
+            MakeButton(p,UiIcons.Tag("back")+" "+Loc.T("lobby.leave"),60,36,150,42,Style.Secondary,()=>game.Disconnect());
+            lobbyTitle=Text(p,"",230,30,900,50,36,Paper);lobbyTitle.richText=false;
             lobbyPills=new TMP_Text[4];
             for(int i=0;i<4;i++)
             {
-                var pill=Rounded(p,"Pill",0,88,10,28,i==0?new Color(Cyan.r,Cyan.g,Cyan.b,.16f):Raised,14);
+                var pill=Rounded(p,"Pill",0,80,10,28,i==0?new Color(Cyan.r,Cyan.g,Cyan.b,.16f):Raised,14);
                 lobbyPills[i]=Text(pill.rectTransform,"",0,0,10,28,14,i==0?Cyan:Paper,TextAlignmentOptions.Center);
             }
             // Room code
-            var invite=Card(p,"Invite",1280,36,260,90,PanelTone(),14,true);
-            lobbyCodeDesc=Text(invite,Loc.T("lobby.code"),20,14,160,20,13,Muted,TextAlignmentOptions.TopLeft,false);
-            lobbyCode=Text(invite,"",20,36,180,44,32,Cyan);lobbyCode.textWrappingMode=TextWrappingModes.NoWrap;
-            copyLabel=MakeButton(invite,Loc.T("lobby.copy"),178,22,64,46,Style.Secondary,()=>
+            var invite=Card(p,"Invite",1280,28,260,84,PanelTone(),14,true);
+            lobbyCodeDesc=Text(invite,Loc.T("lobby.code"),20,12,160,20,13,Muted,TextAlignmentOptions.TopLeft,false);
+            lobbyCode=Text(invite,"",20,32,180,44,30,Cyan);lobbyCode.textWrappingMode=TextWrappingModes.NoWrap;
+            copyLabel=MakeButton(invite,Loc.T("lobby.copy"),178,20,64,44,Style.Secondary,()=>
             {if(game.RoomCode.Length>0){GUIUtility.systemCopyBuffer=game.RoomCode;copiedTime=Time.unscaledTime;}}).GetComponentInChildren<TMP_Text>();
             copyLabel.fontSize=15;
-            for(int i=0;i<4;i++)slots[i]=SlotView(p,60+i*375,150,i);
+            for(int i=0;i<4;i++)slots[i]=SlotView(p,60+i*262,128,i);
+            BuildMapPanel(p);
             // Chat
-            var chat=Card(p,"Chat",60,506,700,344,PanelTone(),16,true);
-            Text(chat,Loc.T("lobby.chat"),24,18,300,26,17,Paper);
-            chatNotice=Text(chat,"",200,20,476,22,13,Gold,TextAlignmentOptions.TopRight,false);chatNotice.richText=false;
-            chatLines=new TMP_Text[GameSimulation.MaxChat];
-            for(int i=0;i<chatLines.Length;i++){chatLines[i]=Text(chat,"",24,58+i*36,652,28,16,Paper,TextAlignmentOptions.TopLeft,false);chatLines[i].textWrappingMode=TextWrappingModes.NoWrap;chatLines[i].overflowMode=TextOverflowModes.Ellipsis;}
-            chatField=Input(chat,24,278,652,46,Loc.T("lobby.chatPlaceholder"),"",60);
+            var chat=Card(p,"Chat",60,624,700,236,PanelTone(),16,true);
+            Text(chat,Loc.T("lobby.chat"),22,14,300,24,16,Paper);
+            chatNotice=Text(chat,"",200,16,476,22,13,Gold,TextAlignmentOptions.TopRight,false);chatNotice.richText=false;
+            chatLines=new TMP_Text[4];
+            for(int i=0;i<chatLines.Length;i++){chatLines[i]=Text(chat,"",22,46+i*30,656,26,16,Paper,TextAlignmentOptions.TopLeft,false);chatLines[i].textWrappingMode=TextWrappingModes.NoWrap;chatLines[i].overflowMode=TextOverflowModes.Ellipsis;}
+            chatField=Input(chat,22,176,656,44,Loc.T("lobby.chatPlaceholder"),"",60);
             chatField.onSubmit.AddListener(text=>{if(!string.IsNullOrWhiteSpace(text))game.Lobby("chat",0,0,text);chatField.text="";chatField.ActivateInputField();});
-            // Room settings (host)
-            var settings=Card(p,"Room settings",790,506,750,176,PanelTone(),16,true);
-            Text(settings,Loc.T("lobby.settings"),24,18,400,26,17,Paper);
-            Text(settings,Loc.T("lobby.balls"),24,64,140,24,15,Muted,TextAlignmentOptions.TopLeft,false);
-            Text(settings,Loc.T("lobby.rounds"),24,112,140,24,15,Muted,TextAlignmentOptions.TopLeft,false);
-            ballOptions=new Image[2];roundOptions=new Image[3];
-            for(int i=0;i<2;i++){int v=i+1;ballOptions[i]=Option(settings,Loc.F("lobby.ballCount",v),140+i*74,58,70,()=>game.Lobby("balls",0,v));}
-            string[] rounds={"lobby.rounds1","lobby.rounds2","lobby.rounds3"};
-            for(int i=0;i<3;i++){int v=i+1;roundOptions[i]=Option(settings,Loc.T(rounds[i]),140+i*96,106,92,()=>game.Lobby("rounds",0,v));}
-            Text(settings,Loc.T("lobby.ranked"),470,64,120,24,15,Muted,TextAlignmentOptions.TopLeft,false);
-            rankedTrack=Rounded(settings,"Ranked",560,60,56,28,Cyan,14);rankedTrack.raycastTarget=true;
-            rankedKnob=Circle(rankedTrack.rectTransform,"Knob",30,4,20,Ink).rectTransform;
-            Clickable(rankedTrack.gameObject,()=>{if(game.World!=null)game.Lobby("ranked",0,game.World.ranked?0:1);});
-            Text(settings,Loc.T("lobby.rankedHint"),630,60,100,40,11,Dim,TextAlignmentOptions.TopLeft,false);
-            shuffleButton=MakeButton(settings,Loc.T("lobby.shuffle"),470,104,124,40,Style.Secondary,()=>game.Lobby("shuffle"));
-            balanceButton=MakeButton(settings,Loc.T("lobby.balance"),602,104,124,40,Style.Secondary,()=>game.Lobby("balance"));
-            foreach(var b in new[]{shuffleButton,balanceButton})b.GetComponentInChildren<TMP_Text>().fontSize=14;
+            // Middle: change team (everyone), shuffle / balance (host), style.
+            teamButton=MakeButton(p,"",780,624,320,72,Style.Secondary,()=>{var me=game.LocalPlayer;if(me!=null)game.Lobby("team",0,me.team==1?2:1);});
+            teamButtonLabel=teamButton.GetComponentInChildren<TMP_Text>();teamButtonLabel.fontSize=20;
+            shuffleButton=MakeButton(p,Loc.T("lobby.shuffle"),780,708,154,70,Style.Secondary,()=>game.Lobby("shuffle"));
+            balanceButton=MakeButton(p,Loc.T("lobby.balance"),946,708,154,70,Style.Secondary,()=>game.Lobby("balance"));
+            foreach(var b in new[]{shuffleButton,balanceButton})b.GetComponentInChildren<TMP_Text>().fontSize=15;
+            MakeButton(p,Loc.T("lobby.style"),780,790,320,70,Style.Secondary,()=>{profileFromLobby=true;shopPick=Progress.Equipped(shopSlot);}).GetComponentInChildren<TMP_Text>().fontSize=17;
             // Start (host) or ready (everyone else)
-            startButton=MakeButton(p,"",790,700,750,104,Style.Primary,()=>
+            startButton=MakeButton(p,"",1120,624,420,236,Style.Primary,()=>
             {
                 var me=game.LocalPlayer;if(me==null)return;
                 if(game.IsHost)game.Lobby("start");else game.Lobby("ready",0,me.ready?0:1);
             });
-            startTitle=startButton.GetComponentInChildren<TMP_Text>();startTitle.fontSize=30;
-            startTitle.rectTransform.anchoredPosition=new Vector2(0,-16);startTitle.rectTransform.sizeDelta=new Vector2(750,46);
-            startSub=Text(startButton.transform,"",0,62,750,24,14,Ink,TextAlignmentOptions.Top,false);
-            lobbyHint=Text(p,"",790,820,750,22,13,Dim,TextAlignmentOptions.TopLeft,false);
+            startTitle=startButton.GetComponentInChildren<TMP_Text>();startTitle.fontSize=46;
+            startTitle.rectTransform.anchoredPosition=new Vector2(0,-70);startTitle.rectTransform.sizeDelta=new Vector2(420,70);
+            startSub=Text(startButton.transform,"",20,150,380,50,15,Ink,TextAlignmentOptions.Top,false);
             // Slot menu (host clicks another player's slot)
-            slotMenuBlocker=Image(p,"Menu blocker",0,0,1600,900,new Color(0,0,0,0)).gameObject;
+            slotMenuBlocker=Image(p,"Menu blocker",-400,-200,2400,1300,new Color(0,0,0,0)).gameObject;
             Clickable(slotMenuBlocker,()=>menuTarget=0);
             var menu=Card(p,"Slot menu",0,0,230,150,new Color(Raised.r,Raised.g,Raised.b,.99f),12,true);slotMenu=menu;
             slotMenuMove=MakeButton(menu,"",8,8,214,42,Style.Ghost,()=>{var o=Find(menuTarget);if(o!=null)game.Lobby("move",o.id,o.team==1?2:1);menuTarget=0;}).GetComponentInChildren<TMP_Text>();
             MakeButton(menu,Loc.T("lobby.giveHost"),8,54,214,42,Style.Ghost,()=>{game.Lobby("host",menuTarget);menuTarget=0;}).GetComponentInChildren<TMP_Text>().color=Paper;
-            MakeButton(menu,"✕  "+Loc.T("lobby.kick"),8,100,214,42,Style.Ghost,()=>{game.Lobby("kick",menuTarget);menuTarget=0;}).GetComponentInChildren<TMP_Text>().color=Coral;
+            MakeButton(menu,UiIcons.Tag("close")+" "+Loc.T("lobby.kick"),8,100,214,42,Style.Ghost,()=>{game.Lobby("kick",menuTarget);menuTarget=0;}).GetComponentInChildren<TMP_Text>().color=Coral;
             slotMenuMove.color=Paper;
+        }
+        // Map panel: picture of the map (its plan on the theme colour), name and theme, host arrows and a random
+        // choice; under it the room rules.
+        void BuildMapPanel(Transform p)
+        {
+            var panel=Card(p,"Map",1120,128,420,476,PanelTone(),16,true);
+            Text(panel,Loc.T("lobby.map"),22,16,200,24,16,Paper);
+            mapRandomChip=Option(panel,UiIcons.Tag("dice")+" "+Loc.T("map.random"),300,12,100,()=>game.Lobby("map",0,-1));
+            var frame=Rounded(panel,"Map picture",22,52,376,170,Raised,12);frame.gameObject.AddComponent<RectMask2D>();
+            mapPicture=frame;
+            mapPlan=Node(frame.rectTransform,"Plan",0,0,376,170);
+            mapMystery=Text(frame.rectTransform,"?",0,0,376,170,96,new Color(1,1,1,.85f),TextAlignmentOptions.Center);
+            mapPrevious=MakeButton(panel,UiIcons.Tag("prev"),22,232,44,52,Style.Secondary,()=>StepMap(-1));
+            mapNext=MakeButton(panel,UiIcons.Tag("next"),354,232,44,52,Style.Secondary,()=>StepMap(1));
+            foreach(var b in new[]{mapPrevious,mapNext})b.GetComponentInChildren<TMP_Text>().fontSize=26;
+            mapName=Text(panel,"",72,230,276,34,24,Paper,TextAlignmentOptions.Top);
+            mapTheme=Text(panel,"",72,262,276,22,14,Muted,TextAlignmentOptions.Top,false);
+            Rounded(panel,"Divider",22,296,376,1,new Color(1,1,1,.07f),0);
+            // Ball model: the host picks one of the balls they bought; everyone plays with it.
+            Text(panel,Loc.T("lobby.ballModel"),22,316,110,24,15,Muted,TextAlignmentOptions.TopLeft,false);
+            skinPrevious=MakeButton(panel,UiIcons.Tag("prev"),118,308,34,36,Style.Secondary,()=>StepSkin(-1));
+            skinIcon=Node(panel,"Ball model",158,302,48,48).gameObject.AddComponent<RawImage>();skinIcon.raycastTarget=false;
+            skinName=Text(panel,"",210,314,144,26,16,Paper,TextAlignmentOptions.TopLeft);
+            skinNext=MakeButton(panel,UiIcons.Tag("next"),364,308,34,36,Style.Secondary,()=>StepSkin(1));
+            Text(panel,Loc.T("lobby.balls"),22,364,110,24,15,Muted,TextAlignmentOptions.TopLeft,false);
+            Text(panel,Loc.T("lobby.rounds"),22,406,110,24,15,Muted,TextAlignmentOptions.TopLeft,false);
+            ballOptions=new Image[2];roundOptions=new Image[3];
+            for(int i=0;i<2;i++){int v=i+1;ballOptions[i]=Option(panel,Loc.F("lobby.ballCount",v),118+i*78,358,72,()=>game.Lobby("balls",0,v));}
+            string[] rounds={"lobby.rounds1","lobby.rounds2","lobby.rounds3"};
+            for(int i=0;i<3;i++){int v=i+1;roundOptions[i]=Option(panel,Loc.T(rounds[i]),118+i*96,400,90,()=>game.Lobby("rounds",0,v));}
+            Text(panel,Loc.T("lobby.ranked"),22,446,110,24,15,Muted,TextAlignmentOptions.TopLeft,false);
+            rankedTrack=Rounded(panel,"Ranked",118,442,56,28,Cyan,14);rankedTrack.raycastTarget=true;
+            rankedKnob=Circle(rankedTrack.rectTransform,"Knob",30,4,20,Ink).rectTransform;
+            Clickable(rankedTrack.gameObject,()=>{if(game.World!=null)game.Lobby("ranked",0,game.World.ranked?0:1);});
+        }
+        void StepSkin(int step)
+        {
+            var w=game.World;if(w==null)return;
+            var owned=new List<int>(Progress.Owned(3));owned.Sort();if(owned.Count==0)return;
+            int at=owned.IndexOf(w.ballSkin);if(at<0)at=step>0?-1:0;
+            game.Lobby("skin",0,owned[((at+step)%owned.Count+owned.Count)%owned.Count]);
+        }
+        void StepMap(int step)
+        {
+            var w=game.World;if(w==null)return;int n=ArenaMap.Layouts.Length;
+            int current=w.mapChoice<0?w.map:w.mapChoice;game.Lobby("map",0,((current+step)%n+n)%n);
+        }
+        // The map's plan drawn on its theme colour (also used by the results screen): long side across.
+        void DrawPlan(RectTransform parent,int map,float w,float h)
+        {
+            for(int i=parent.childCount-1;i>=0;i--)Destroy(parent.GetChild(i).gameObject);
+            int keep=ArenaMap.Current;ArenaMap.Use(map);
+            bool night=map==1;
+            Image(parent,"Ground",0,0,w,h,night?Hex("171327"):Hex("1D3A44"));
+            if(night)for(int i=0;i<3;i++)Image(parent,"Neon",0,h-6-i*4,w,2,new Color(1,.25f,.64f,.25f-i*.07f));
+            float scale=Mathf.Min(w/(2*ArenaMap.HalfZ),h/(2*ArenaMap.HalfX))*.92f;
+            Vector2 Point(float x,float z){return new Vector2(z*scale,-x*scale);}
+            var plan=Centered(parent,"Court",0,0,2*ArenaMap.HalfZ*scale,2*ArenaMap.HalfX*scale,night?Hex("221C38"):Hex("2B5560"),null).rectTransform;
+            plan.anchorMin=plan.anchorMax=new Vector2(.5f,.5f);
+            Centered(plan,"West base",-ArenaMap.HalfZ*scale+5*scale,0,10*scale,2*ArenaMap.HalfX*scale,new Color(Cyan.r,Cyan.g,Cyan.b,.35f),null);
+            Centered(plan,"East base",ArenaMap.HalfZ*scale-5*scale,0,10*scale,2*ArenaMap.HalfX*scale,new Color(Coral.r,Coral.g,Coral.b,.35f),null);
+            Color block=night?new Color(.75f,.6f,1):new Color(.93f,.88f,.75f);
+            foreach(var box in ArenaMap.Boxes)
+            {
+                if(box.name.Contains("boundary"))continue;
+                var c=Point(box.center.x,box.center.z);float alpha=box.size.y>=2.4f?.95f:box.size.y>=1.3f?.7f:.45f;
+                Centered(plan,"Block",c.x,c.y,Mathf.Max(2,box.size.z*scale),Mathf.Max(2,box.size.x*scale),new Color(block.r,block.g,block.b,alpha),null);
+            }
+            foreach(var ramp in ArenaMap.Ramps)
+            {
+                var c=Point(ramp.x,(ramp.startZ+ramp.endZ)/2);
+                Centered(plan,"Ramp",c.x,c.y,Mathf.Abs(ramp.endZ-ramp.startZ)*scale,ramp.width*scale,new Color(block.r,block.g,block.b,.3f),null);
+            }
+            ArenaMap.Use(keep);
         }
         PlayerState Find(int id){return game.World==null?null:Array.Find(game.World.players,x=>x.id==id);}
         Image Option(Transform parent,string caption,float x,float y,float w,Action click)
@@ -286,24 +354,25 @@ namespace DodgeballPrototype
         LobbySlot SlotView(Transform parent,float x,float y,int index)
         {
             var s=new LobbySlot();
-            s.root=Card(parent,"Slot "+index,x,y,355,330,Raised,16,false);
+            s.root=Card(parent,"Slot "+index,x,y,246,476,Raised,16,false);s.card=s.root.GetComponent<Image>();
             Clickable(s.root.gameObject,()=>OnSlot(index));
+            // Own slot: an outline drawn behind the card (a sibling placed before it).
+            s.mine=Rounded(parent,"Mine",x-3,y-3,252,482,Paper,19);s.mine.transform.SetSiblingIndex(s.root.GetSiblingIndex());
             s.filled=Group(s.root,"Filled");var f=s.filled.transform;
-            s.band=Rounded(f,"Team band",0,0,355,10,Cyan,5);
-            s.teamChip=Rounded(f,"Team",20,26,110,28,Cyan,8);s.teamLabel=Text(s.teamChip.rectTransform,"",0,0,110,28,13,Ink,TextAlignmentOptions.Center);
-            s.number=Text(f,"",255,26,80,28,18,Dim,TextAlignmentOptions.TopRight);
-            s.avatar=Circle(f,"Avatar",117,70,120,Cyan);s.initial=Text(s.avatar.rectTransform,"",0,0,120,120,52,Ink,TextAlignmentOptions.Center);
-            s.crown=Rounded(f,"Host",150,62,56,22,Gold,11);Text(s.crown.rectTransform,"HOST",0,0,56,22,12,Ink,TextAlignmentOptions.Center);
-            s.name=Text(f,"",16,200,323,36,28,Paper,TextAlignmentOptions.Top);s.name.richText=false;s.name.textWrappingMode=TextWrappingModes.NoWrap;s.name.overflowMode=TextOverflowModes.Ellipsis;
-            var badge=Rounded(f,"Rank",87,240,180,26,FieldColor,6);s.badge=Text(badge.rectTransform,"",0,0,180,26,13,Paper,TextAlignmentOptions.Center);
-            s.pill=Rounded(f,"State",20,280,315,36,FieldColor,18);s.pillLabel=Text(s.pill.rectTransform,"",0,0,315,36,15,Muted,TextAlignmentOptions.Center);
-            // Own slot: change team (stays out of the click that opens the host menu).
-            s.teamButton=MakeButton(f,"",20,280,315,36,Style.Secondary,()=>{var me=game.LocalPlayer;if(me!=null)game.Lobby("team",0,me.team==1?2:1);});
-            s.teamButton.GetComponentInChildren<TMP_Text>().fontSize=15;
+            s.band=Rounded(f,"Team band",0,0,246,8,Cyan,4);
+            s.floor=Image(f,"Floor glow",23,300,200,60,Cyan);s.floor.sprite=circleSprite;
+            s.number=Text(f,"",16,16,60,30,22,new Color(1,1,1,.35f));
+            s.crown=Rounded(f,"Host",158,18,72,26,Gold,13);Text(s.crown.rectTransform,Loc.T("lobby.hostPill"),0,0,72,26,13,Ink,TextAlignmentOptions.Center);
+            var render=Node(f,"Character",3,40,240,330).gameObject.AddComponent<RawImage>();render.raycastTarget=false;s.render=render;
+            s.ready=Rounded(f,"Ready",33,300,180,52,new Color(Green.r,Green.g,Green.b,.92f),10);
+            s.ready.rectTransform.localRotation=Quaternion.Euler(0,0,8);
+            Text(s.ready.rectTransform,"READY",0,0,180,52,32,Ink,TextAlignmentOptions.Center).fontStyle=FontStyles.Italic;
+            var info=Rounded(f,"Info",0,384,246,92,new Color(0,0,0,.28f),14);
+            s.name=Text(info.rectTransform,"",12,12,222,32,24,Paper,TextAlignmentOptions.Top);s.name.richText=false;s.name.textWrappingMode=TextWrappingModes.NoWrap;s.name.overflowMode=TextOverflowModes.Ellipsis;
+            s.badge=Text(info.rectTransform,"",12,52,222,24,15,Paper,TextAlignmentOptions.Top);
             s.empty=Group(s.root,"Empty");var e=s.empty.transform;
-            Image(e,"Ring",117,90,120,120,new Color(1,1,1,.18f)).sprite=ringSprite;
-            Text(e,Loc.T("lobby.empty"),0,230,355,34,24,Dim,TextAlignmentOptions.Top);
-            Text(e,Loc.T("lobby.emptySub"),20,268,315,40,13,Dim,TextAlignmentOptions.Top,false);
+            Image(e,"Ring",73,150,100,100,new Color(1,1,1,.14f)).sprite=ringSprite;
+            Text(e,Loc.T("lobby.empty"),0,270,246,34,20,Dim,TextAlignmentOptions.Top);
             return s;
         }
         void OnSlot(int index)
@@ -311,49 +380,64 @@ namespace DodgeballPrototype
             var s=slots[index];var me=game.LocalPlayer;if(me==null||s.playerId==0)return;
             if(game.IsHost&&s.playerId!=me.id){menuTarget=menuTarget==s.playerId?0:s.playerId;menuSlot=index;}
         }
+        void HideStands(bool lobby,bool profile)
+        {
+            if(!lobby&&slotStands!=null)foreach(var stand in slotStands)stand.Visible=false;
+            if(!profile&&previewStand!=null)previewStand.Visible=false;
+        }
         void UpdateLobby()
         {
             var w=game.World;var me=game.LocalPlayer;if(w==null||me==null)return;
             var host=Find(w.hostId);
             lobbyTitle.text=Loc.F("room.name",host!=null?host.name:game.PlayerName);
             int a=0,b=0;foreach(var x in w.players){if(x.team==1)a++;else b++;}
-            string[] pills={Loc.F("lobby.mode",a,b),Loc.T("lobby.rounds"+w.roundsToWin),Loc.F("lobby.ballCount",w.ballCount),Loc.F("lobby.count",w.players.Length)};
+            string[] pills={Loc.F("lobby.mode",a,b),MapLabel(w),Loc.T("lobby.rounds"+w.roundsToWin),Loc.F("lobby.count",w.players.Length)};
             float px=230;
             for(int i=0;i<4;i++)
             {
                 var label=lobbyPills[i];label.text=pills[i];float width=label.GetPreferredValues(pills[i]).x+28;
-                var pill=(RectTransform)label.transform.parent;pill.anchoredPosition=new Vector2(px,-88);pill.sizeDelta=new Vector2(width,28);
+                var pill=(RectTransform)label.transform.parent;pill.anchoredPosition=new Vector2(px,-80);pill.sizeDelta=new Vector2(width,28);
                 label.rectTransform.sizeDelta=new Vector2(width,28);px+=width+10;
             }
             bool code=game.RoomCode.Length>0;
             lobbyCode.text=code?game.RoomCode:Loc.T("lobby.codePending");lobbyCode.fontSize=code?30:16;lobbyCode.color=code?Cyan:Muted;
             lobbyCodeDesc.text=Loc.T(game.CodeLanOnly?"lobby.codeLanShort":"lobby.code");lobbyCodeDesc.color=game.CodeLanOnly?Gold:Muted;
             copyLabel.text=Loc.T(Time.unscaledTime-copiedTime<1.5f?"lobby.copied":"lobby.copy");
-            // Slots in join order; the colour band, chip and avatar show the team.
+            // Slots in join order: team-coloured card, the player's own character, READY stamp.
+            if(slotStands==null){slotStands=new ModelStand[slots.Length];for(int i=0;i<slots.Length;i++){slotStands[i]=new ModelStand(480,660,false);slots[i].render.texture=slotStands[i].Texture;}}
             var order=new List<PlayerState>(w.players);order.Sort((l,r)=>l.id.CompareTo(r.id));
             for(int i=0;i<slots.Length;i++)
             {
                 var s=slots[i];var x=i<order.Count?order[i]:null;s.playerId=x==null?0:x.id;
-                s.filled.SetActive(x!=null);s.empty.SetActive(x==null);
-                if(x==null){s.root.GetComponent<Image>().color=new Color(1,1,1,.03f);continue;}
+                s.filled.SetActive(x!=null);s.empty.SetActive(x==null);slotStands[i].Visible=x!=null;
+                if(x==null){s.card.color=Hex("0A111B");s.mine.gameObject.SetActive(false);continue;}
                 Color c=x.team==2?Coral:Cyan;bool mine=x.id==me.id,isHost=x.id==w.hostId;
-                s.root.GetComponent<Image>().color=Color.Lerp(Raised,c,mine?.2f:.08f);
-                s.band.color=s.teamChip.color=s.avatar.color=c;
-                s.teamLabel.text=Loc.T(x.team==1?"team.a":"team.b");s.number.text=(i+1)+"P";
-                s.name.text=x.name;s.initial.text=x.name.Length>0?x.name.Substring(0,1):"?";
-                s.crown.gameObject.SetActive(isHost);
-                s.badge.text="Lv."+x.level+" · "+Progress.RankName(x.rankPoints);s.badge.color=Progress.RankColor(x.rankPoints);
-                s.pill.gameObject.SetActive(!mine);s.teamButton.gameObject.SetActive(mine);
-                if(mine)
-                {
-                    bool room=(x.team==1?b:a)<GameSimulation.TeamSize;
-                    s.teamButton.GetComponentInChildren<TMP_Text>().text="⇄  "+Loc.T(x.team==1?"lobby.toB":"lobby.toA");s.teamButton.interactable=room;
-                }
-                s.pillLabel.text=Loc.T(isHost?"lobby.hostPill":x.ready?"lobby.ready":"lobby.notReady");
-                s.pillLabel.color=isHost?Gold:x.ready?Green:Muted;
-                s.pill.color=isHost?new Color(Gold.r,Gold.g,Gold.b,.14f):x.ready?new Color(Green.r,Green.g,Green.b,.14f):FieldColor;
+                s.card.color=Color.Lerp(Hex("0D1622"),c,.2f);s.band.color=c;s.floor.color=new Color(c.r,c.g,c.b,.28f);
+                s.mine.gameObject.SetActive(mine);s.mine.color=new Color(c.r,c.g,c.b,.9f);
+                s.number.text=(i+1).ToString();
+                s.name.text=x.name;s.crown.gameObject.SetActive(isHost);
+                s.badge.text="Lv."+x.level+"  ·  "+Progress.RankName(x.rankPoints);s.badge.color=Progress.RankColor(x.rankPoints);
+                s.ready.gameObject.SetActive(x.ready&&!isHost);
+                slotStands[i].Present(x.team,x.color,x.hat,Mathf.Sin(Time.unscaledTime*.7f+i)*18,Time.unscaledDeltaTime);
             }
-            shuffleButton.interactable=balanceButton.interactable=game.IsHost;
+            bool room=(me.team==1?b:a)<GameSimulation.TeamSize;
+            teamButtonLabel.text=UiIcons.Tag("swap")+" "+Loc.T(me.team==1?"lobby.toB":"lobby.toA");teamButton.interactable=room;
+            teamButton.GetComponent<Image>().color=Color.Lerp(Raised,me.team==1?Coral:Cyan,.35f);
+            shuffleButton.gameObject.SetActive(game.IsHost);balanceButton.gameObject.SetActive(game.IsHost);
+            // Map panel
+            if(planShown!=w.map){planShown=w.map;DrawPlan(mapPlan,w.map,376,170);}
+            // A new host starts the room with the ball they have equipped.
+            string skinKey=game.RoomCode+"/"+w.hostId;
+            if(game.IsHost&&skinSentFor!=skinKey){skinSentFor=skinKey;if(Progress.Data.ball!=w.ballSkin)game.Lobby("skin",0,Progress.Data.ball);}
+            skinIcon.texture=ModelIcons.Ball(w.ballSkin);skinName.text=Cosmetics.Name(3,Mathf.Clamp(w.ballSkin,0,Cosmetics.Balls.Length-1));
+            skinPrevious.gameObject.SetActive(game.IsHost&&Progress.Owned(3).Count>1);skinNext.gameObject.SetActive(game.IsHost&&Progress.Owned(3).Count>1);
+            bool random=w.mapChoice<0;
+            mapMystery.gameObject.SetActive(random);mapPlan.gameObject.SetActive(!random);
+            mapPicture.color=random?Hex("2A2F45"):Raised;
+            mapName.text=random?Loc.T("map.random"):Loc.T("map."+w.map);
+            mapTheme.text=random?Loc.T("map.randomSub"):Loc.T("map.theme."+w.map);
+            mapPrevious.interactable=mapNext.interactable=game.IsHost;
+            SetOption(mapRandomChip,random,game.IsHost);
             for(int i=0;i<2;i++)SetOption(ballOptions[i],w.ballCount==i+1,game.IsHost);
             for(int i=0;i<3;i++)SetOption(roundOptions[i],w.roundsToWin==i+1,game.IsHost);
             rankedTrack.color=w.ranked?Cyan:Raised;rankedKnob.anchoredPosition=new Vector2(w.ranked?32:4,-4);rankedKnob.GetComponent<Image>().color=w.ranked?Ink:Muted;
@@ -372,26 +456,27 @@ namespace DodgeballPrototype
             if(game.IsHost)
             {
                 startTitle.text=Loc.T("lobby.start");
-                startSub.text=!teamsOk?Loc.T("lobby.needTeams"):waiting.Count>0?Loc.F("lobby.waitingFor",string.Join(", ",waiting),w.players.Length):Loc.F("lobby.allReady",w.players.Length);
-                startButton.interactable=canStart;lobbyHint.text=Loc.T("lobby.hostHint");
+                startSub.text=!teamsOk?Loc.T("lobby.needTeams"):waiting.Count>0?Loc.F("lobby.waitingFor",string.Join(", ",waiting),w.players.Length):"";
+                startButton.interactable=canStart;
             }
             else
             {
                 startTitle.text=Loc.T(me.ready?"lobby.unready":"lobby.readyUp");
-                startSub.text=Loc.F("lobby.waitHost",host!=null?host.name:"");startButton.interactable=true;lobbyHint.text=Loc.T("lobby.guestHint");
+                startSub.text=me.ready?Loc.F("lobby.waitHost",host!=null?host.name:""):"";startButton.interactable=true;
             }
-            startButton.GetComponent<Image>().color=game.IsHost||!me.ready?Cyan:Raised;
-            startTitle.color=startSub.color=game.IsHost||!me.ready?Ink:Paper;
-            // Host slot menu, under the clicked slot.
+            startButton.GetComponent<Image>().color=game.IsHost||!me.ready?Cyan:Green;
+            startTitle.color=startSub.color=Ink;
+            // Host slot menu, over the clicked slot.
             var target=Find(menuTarget);
             if(target==null||!game.IsHost)menuTarget=0;
             slotMenu.gameObject.SetActive(menuTarget!=0);slotMenuBlocker.SetActive(menuTarget!=0);
             if(menuTarget!=0)
             {
-                slotMenu.anchoredPosition=new Vector2(60+menuSlot*375+62,-(150+230));slotMenu.SetAsLastSibling();
-                slotMenuMove.text="⇄  "+Loc.T(target.team==1?"lobby.sendB":"lobby.sendA");
+                slotMenu.anchoredPosition=new Vector2(60+menuSlot*262+8,-(128+220));slotMenu.SetAsLastSibling();
+                slotMenuMove.text=UiIcons.Tag("swap")+" "+Loc.T(target.team==1?"lobby.sendB":"lobby.sendA");
             }
         }
+        static string MapLabel(WorldState w){return w.mapChoice<0?Loc.T("map.random"):Loc.T("map."+w.map);}
         static string Escape(string s){return string.IsNullOrEmpty(s)?"":s.Replace("<","").Replace(">","");}
         void SetOption(Image option,bool on,bool enabled)
         {
@@ -437,7 +522,7 @@ namespace DodgeballPrototype
             rewardXpInfo=Text(reward,"",30,322,490,20,13,Muted,TextAlignmentOptions.TopLeft,false);
             rewardXpDetail=Text(reward,"",30,346,490,40,13,Paper,TextAlignmentOptions.TopLeft,false);
             var coins=Card(reward,"Coins",30,400,490,88,new Color(Gold.r,Gold.g,Gold.b,.1f),12,false);
-            Circle(coins,"Coin",22,26,36,Gold);
+            IconImage(coins,"coin",22,26,36);
             rewardCoins=Text(coins,"",74,14,400,34,26,Gold);rewardCoinsInfo=Text(coins,"",74,50,400,22,13,Paper,TextAlignmentOptions.TopLeft,false);
             resultBack=MakeButton(reward,"",30,512,250,60,Style.Primary,()=>resultsDismissed=game.LastRewardMatch).GetComponentInChildren<TMP_Text>();
             MakeButton(reward,Loc.T("results.shop"),296,512,224,60,Style.Secondary,()=>{resultsDismissed=game.LastRewardMatch;if(!game.Connected)page=Page.Profile;else profileFromLobby=true;});
@@ -451,7 +536,7 @@ namespace DodgeballPrototype
             Color mine=me.team==2?Coral:Cyan;
             resultTitle.text=Loc.T(r.win?"results.win":"results.lose");resultTitle.color=r.win?mine:Muted;
             int myWins=me.team==1?w.winsA:w.winsB,theirWins=me.team==1?w.winsB:w.winsA;
-            resultSub.text=Loc.T(me.team==1?"team.a":"team.b")+"  "+myWins+" : "+theirWins+"  "+Loc.T(me.team==1?"team.b":"team.a")+"  ·  "+Loc.T(r.ranked?"results.ranked":"results.casual");
+            resultSub.text=Loc.T(me.team==1?"team.a":"team.b")+"  "+myWins+" : "+theirWins+"  "+Loc.T(me.team==1?"team.b":"team.a")+"  ·  "+Loc.T("map."+w.map)+"  ·  "+Loc.T(r.ranked?"results.ranked":"results.casual");
             var order=new List<PlayerState>(w.players);
             order.Sort((x,y)=>x.team!=y.team?(x.team==me.team?-1:1):Score(y).CompareTo(Score(x)));
             int mvp=Progress.MvpId(w);
@@ -490,9 +575,9 @@ namespace DodgeballPrototype
         {
             profilePage=Group(menuStage,"7 Profile");var p=profilePage.transform;
             Image(p,"Dim",0,0,1600,900,new Color(Backdrop.r,Backdrop.g,Backdrop.b,.9f)).raycastTarget=true;
-            MakeButton(p,"←  "+Loc.T("common.back"),60,44,120,42,Style.Secondary,()=>{if(profileFromLobby)profileFromLobby=false;else page=Page.Main;});
+            MakeButton(p,UiIcons.Tag("back")+" "+Loc.T("common.back"),60,44,120,42,Style.Secondary,()=>{if(profileFromLobby)profileFromLobby=false;else page=Page.Main;});
             Text(p,Loc.T("profile.title"),180,36,800,50,36,Paper);
-            var coinChip=Rounded(p,"Coins",1420,40,120,48,Raised,24);Circle(coinChip.rectTransform,"Coin",14,12,24,Gold);
+            var coinChip=Rounded(p,"Coins",1420,40,120,48,Raised,24);IconImage(coinChip.rectTransform,"coin",12,10,28);
             profileCoins=Text(coinChip.rectTransform,"",44,10,70,28,20,Gold);
             // Left: player, rank, record
             var info=Card(p,"Info",60,120,440,730,PanelTone(),16,true);
@@ -511,7 +596,6 @@ namespace DodgeballPrototype
                 float width=label.GetPreferredValues(n).x+18;chip.rectTransform.sizeDelta=new Vector2(width,28);label.rectTransform.sizeDelta=new Vector2(width,28);
                 ladderChips.Add(chip);lx+=width+6;
             }
-            Text(info,Loc.T("profile.ladderHint"),26,314,390,20,12,Dim,TextAlignmentOptions.TopLeft,false);
             Text(info,Loc.T("profile.record"),26,350,300,20,14,Paper);
             string[] statKeys={"profile.games","profile.wins","profile.losses","profile.winRate","results.hits","results.catches","results.passes","MVP"};
             for(int i=0;i<8;i++)
@@ -527,26 +611,21 @@ namespace DodgeballPrototype
                 recentCells[i]=cell;recentLabels[i]=Text(cell.rectTransform,"",0,0,34,34,12,Paper,TextAlignmentOptions.Center);
             }
             profileModes=Text(info,"",26,620,390,22,14,Paper);
-            Text(info,Loc.T("profile.saved"),26,690,390,30,12,Dim,TextAlignmentOptions.TopLeft,false);
             // Middle: preview
             var preview=Card(p,"Preview",530,120,440,730,PanelTone(),16,true);
             Text(preview,Loc.T("profile.preview"),26,22,300,22,15,Paper);
-            Image(preview,"Glow",80,190,280,280,new Color(Purple.r,Purple.g,Purple.b,.14f)).sprite=circleSprite;
-            previewRing=Image(preview,"Ring",120,560,200,40,Cyan);previewRing.sprite=ringSprite;
-            previewBody=Rounded(preview,"Body",165,330,110,240,Paper,55);
-            previewHead=Circle(preview,"Head",176,240,88,new Color(.95f,.86f,.76f));
-            previewHat=Rounded(preview,"Hat",170,214,100,34,Gold,12);
-            previewHatName=Text(previewHat.rectTransform,"",0,0,100,34,12,Ink,TextAlignmentOptions.Center);
-            previewTrail=Rounded(preview,"Trail",60,470,70,10,Gold,5);
-            Text(preview,Loc.T("profile.previewHint"),26,640,388,40,13,Muted,TextAlignmentOptions.Top,false);
+            Image(preview,"Glow",70,170,300,300,new Color(Purple.r,Purple.g,Purple.b,.12f)).sprite=circleSprite;
+            previewRender=Node(preview,"Character",20,60,400,550).gameObject.AddComponent<RawImage>();
+            previewRender.gameObject.AddComponent<DragRelay>().Dragged=dx=>previewYaw-=dx*.45f;
             // Right: shop
             var shop=Card(p,"Shop",1000,120,540,730,PanelTone(),16,true);
-            for(int i=0;i<3;i++){int slot=i;shopTabs[i]=Option(shop,Loc.T("cos.tab."+i),24+i*120,24,112,()=>{shopSlot=slot;shopPick=Progress.Equipped(slot);});}
+            for(int i=0;i<4;i++){int slot=i;shopTabs[i]=Option(shop,Loc.T("cos.tab."+i),24+i*124,24,116,()=>{shopSlot=slot;shopPick=Progress.Equipped(slot);});}
             for(int i=0;i<9;i++)
             {
                 int index=i;var card=Card(shop,"Item",24+(i%3)*166,78+(i/3)*166,156,156,Raised,12,false);
                 Clickable(card.gameObject,()=>shopPick=index);
                 var item=new ShopCard{root=card,swatch=Circle(card,"Swatch",54,20,48,Paper)};
+                item.icon=Node(card,"Icon",33,2,90,78).gameObject.AddComponent<RawImage>();item.icon.raycastTarget=false;
                 item.name=Text(card,"",6,80,144,24,16,Paper,TextAlignmentOptions.Top);
                 item.status=Text(card,"",6,108,144,20,13,Muted,TextAlignmentOptions.Top,false);
                 shopCards[i]=item;
@@ -556,7 +635,6 @@ namespace DodgeballPrototype
                 if(Progress.BuyOrEquip(shopSlot,shopPick)){GameAudio.Instance?.Ui();game.SendProfile();}
             });
             shopButtonLabel=shopButton.GetComponentInChildren<TMP_Text>();shopButtonLabel.fontSize=20;
-            Text(shop,Loc.T("profile.lookOnly"),24,664,492,40,12,Dim,TextAlignmentOptions.TopLeft,false);
             profilePage.SetActive(false);
         }
         void UpdateProfile()
@@ -580,26 +658,30 @@ namespace DodgeballPrototype
             }
             profileModes.text=Loc.F("profile.modes",d.games1v1,d.games2v2);
             // Preview: the picked item over what is equipped.
-            int color=shopSlot==0?shopPick:d.color,hat=shopSlot==1?shopPick:d.hat,trail=shopSlot==2?shopPick:d.trail;
-            Color body=Cosmetics.Body(color,new Color(.86f,.84f,.78f));
-            previewBody.color=body;profileAvatar.color=body;
-            previewHat.gameObject.SetActive(hat>0);previewHat.color=Cosmetics.Hats[Mathf.Clamp(hat,0,Cosmetics.Hats.Length-1)].swatch;previewHatName.text=hat>0?Cosmetics.Name(1,hat):"";
-            Color trailColor=Cosmetics.Trail(trail,out Color tc)?tc:new Color(1,.65f,.08f);
-            previewTrail.color=trailColor;float t=Mathf.Repeat(Time.unscaledTime*.6f,1);
-            previewTrail.rectTransform.anchoredPosition=new Vector2(40+t*300,-470+Mathf.Sin(t*Mathf.PI)*-60);
-            previewTrail.rectTransform.sizeDelta=new Vector2(40+60*Mathf.Sin(t*Mathf.PI),10);
+            int color=shopSlot==0?shopPick:d.color,hat=shopSlot==1?shopPick:d.hat,trail=shopSlot==2?shopPick:d.trail,ball=shopSlot==3?shopPick:d.ball;
+            Color body=Cosmetics.Body(color,new Color(.86f,.84f,.78f));profileAvatar.color=body;
+            if(previewStand==null){previewStand=new ModelStand(800,1100,true);previewRender.texture=previewStand.Texture;}
+            previewStand.Visible=true;
+            var show=shopSlot==2?ModelStand.Show.Trail:shopSlot==3?ModelStand.Show.Ball:ModelStand.Show.Character;
+            previewStand.Present(game.LocalPlayer!=null?game.LocalPlayer.team:1,color,hat,trail,ball,show,previewYaw,Time.unscaledDeltaTime);
             // Shop grid
             var items=Cosmetics.Slot(shopSlot);var owned=Progress.Owned(shopSlot);int equipped=Progress.Equipped(shopSlot);
             shopPick=Mathf.Clamp(shopPick,0,items.Length-1);
-            for(int i=0;i<3;i++)SetOption(shopTabs[i],i==shopSlot,true);
+            for(int i=0;i<4;i++)SetOption(shopTabs[i],i==shopSlot,true);
             for(int i=0;i<shopCards.Length;i++)
             {
                 var card=shopCards[i];bool on=i<items.Length;card.root.gameObject.SetActive(on);if(!on)continue;
                 var item=items[i];bool have=owned.Contains(i),open=Progress.Unlocked(item);
-                card.swatch.color=shopSlot==2&&i==5?Color.HSVToRGB(Mathf.Repeat(Time.unscaledTime*.5f,1),.6f,1):item.swatch;
-                if(!have&&!open)card.swatch.color=new Color(.25f,.3f,.36f);
+                // Colours show a swatch; hats, trails and balls show the real model, drawn once.
+                Texture icon=shopSlot==1?ModelIcons.Hat(i):shopSlot==2?ModelIcons.Trail(i):shopSlot==3?ModelIcons.Ball(i):null;
+                card.icon.texture=icon;card.icon.gameObject.SetActive(icon!=null);
+                card.swatch.gameObject.SetActive(icon==null);
+                card.swatch.sprite=shopSlot==0?circleSprite:ringSprite;
+                card.swatch.color=shopSlot==0?item.swatch:new Color(1,1,1,.25f);
+                card.icon.color=have||open?Color.white:new Color(.35f,.38f,.45f,.8f);
+                if(!have&&!open&&shopSlot==0)card.swatch.color=new Color(.25f,.3f,.36f);
                 card.name.text=Cosmetics.Name(shopSlot,i);card.name.color=have||open?Paper:Muted;
-                card.status.text=i==equipped?Loc.T("shop.equipped"):have?Loc.T("shop.owned"):!open?LockText(item):"● "+item.price.ToString("#,0");
+                card.status.text=i==equipped?Loc.T("shop.equipped"):have?Loc.T("shop.owned"):!open?LockText(item):UiIcons.Tag("coin",false)+" "+item.price.ToString("#,0");
                 card.status.color=i==equipped?Cyan:have?Paper:!open?Dim:Gold;
                 card.root.GetComponent<Image>().color=i==shopPick?Color.Lerp(Raised,Cyan,.16f):Raised;
             }
@@ -751,18 +833,8 @@ namespace DodgeballPrototype
             minimapRotor.anchorMin=minimapRotor.anchorMax=new Vector2(0,1);minimapRotor.anchoredPosition=new Vector2(86,-113);
             Centered(minimapRotor,"South base",0,-MapH/2+MapH*(10f/64)/2,MapW,MapH*10f/64,new Color(Cyan.r,Cyan.g,Cyan.b,.16f),null);
             Centered(minimapRotor,"North base",0,MapH/2-MapH*(10f/64)/2,MapW,MapH*10f/64,new Color(Coral.r,Coral.g,Coral.b,.16f),null);
-            foreach(var box in ArenaMap.Boxes)
-            {
-                if(box.name.Contains("boundary"))continue;
-                Vector2 c=MapPoint(box.center.x,box.center.z);
-                float alpha=box.size.y>=2.4f?.6f:box.size.y>=1.3f?.38f:.22f;
-                Centered(minimapRotor,"Box",c.x,c.y,Mathf.Max(2,box.size.x/(2*ArenaMap.HalfX)*MapW),Mathf.Max(2,box.size.z/(2*ArenaMap.HalfZ)*MapH),new Color(Paper.r,Paper.g,Paper.b,alpha),null);
-            }
-            foreach(var ramp in ArenaMap.Ramps)
-            {
-                Vector2 c=MapPoint(ramp.x,(ramp.startZ+ramp.endZ)/2);
-                Centered(minimapRotor,"Ramp",c.x,c.y,ramp.width/(2*ArenaMap.HalfX)*MapW,Mathf.Abs(ramp.endZ-ramp.startZ)/(2*ArenaMap.HalfZ)*MapH,new Color(Paper.r,Paper.g,Paper.b,.14f),null);
-            }
+            minimapPlan=Centered(minimapRotor,"Plan",0,0,MapW,MapH,new Color(0,0,0,0),null).rectTransform;
+            DrawMinimapPlan();
             for(int i=0;i<2;i++){var b=Centered(minimapRotor,"Ball",0,0,7,7,Gold,null);b.rectTransform.localRotation=Quaternion.Euler(0,0,45);mapBalls.Add(b);}
             for(int i=0;i<GameSimulation.MaxPlayers;i++)
             {
@@ -770,9 +842,27 @@ namespace DodgeballPrototype
                 Centered(dot.rectTransform,"Facing",0,7,2,6,Paper,null);mapPlayers.Add(dot);
             }
         }
+        void DrawMinimapPlan()
+        {
+            for(int i=minimapPlan.childCount-1;i>=0;i--)Destroy(minimapPlan.GetChild(i).gameObject);
+            minimapShown=ArenaMap.Current;
+            foreach(var box in ArenaMap.Boxes)
+            {
+                if(box.name.Contains("boundary"))continue;
+                Vector2 c=MapPoint(box.center.x,box.center.z);
+                float alpha=box.size.y>=2.4f?.6f:box.size.y>=1.3f?.38f:.22f;
+                Centered(minimapPlan,"Box",c.x,c.y,Mathf.Max(2,box.size.x/(2*ArenaMap.HalfX)*MapW),Mathf.Max(2,box.size.z/(2*ArenaMap.HalfZ)*MapH),new Color(Paper.r,Paper.g,Paper.b,alpha),null);
+            }
+            foreach(var ramp in ArenaMap.Ramps)
+            {
+                Vector2 c=MapPoint(ramp.x,(ramp.startZ+ramp.endZ)/2);
+                Centered(minimapPlan,"Ramp",c.x,c.y,ramp.width/(2*ArenaMap.HalfX)*MapW,Mathf.Abs(ramp.endZ-ramp.startZ)/(2*ArenaMap.HalfZ)*MapH,new Color(Paper.r,Paper.g,Paper.b,.14f),null);
+            }
+        }
         static Vector2 MapPoint(float x,float z){return new Vector2(x/(2*ArenaMap.HalfX)*MapW,z/(2*ArenaMap.HalfZ)*MapH);}
         void UpdateMinimap(WorldState w,PlayerState me)
         {
+            if(minimapShown!=ArenaMap.Current)DrawMinimapPlan();
             minimapRotor.localRotation=Quaternion.Euler(0,0,me.team==2?180:0);
             for(int i=0;i<mapPlayers.Count;i++)
             {
@@ -881,7 +971,8 @@ namespace DodgeballPrototype
             if(ResultsVisible&&resultsOpened!=game.LastRewardMatch){resultsOpened=game.LastRewardMatch;game.SetMenu(true);}
             if(!game.Connected)profileFromLobby=false;
             menuStage.gameObject.SetActive(game.MenuOpen);
-            if(game.MenuOpen)UpdateMenu();
+            ModelIcons.Tick();
+            if(game.MenuOpen)UpdateMenu();else HideStands(false,false);
             UpdateHud();
         }
         void ResolvePage()
@@ -901,6 +992,7 @@ namespace DodgeballPrototype
             resultsPage.SetActive(results);profilePage.SetActive(profile&&!results);
             if(results)UpdateResults();
             if(profile&&!results)UpdateProfile();
+            HideStands(lobbyPage.activeSelf,profilePage.activeSelf);
             renamePopup.SetActive(renameOpen&&page==Page.Main);
             bool busy=game.Busy||(game.Connected&&game.World==null);
             busyPopup.SetActive(busy&&page==Page.Find);
@@ -1125,6 +1217,11 @@ namespace DodgeballPrototype
         {var image=Node(parent,name,x,y,w,h).gameObject.AddComponent<Image>();image.color=color;image.raycastTarget=false;return image;}
         Image Rounded(Transform parent,string name,float x,float y,float w,float h,Color color,float radius)
         {var image=Image(parent,name,x,y,w,h,color);image.sprite=roundSprite;image.type=UnityEngine.UI.Image.Type.Sliced;image.pixelsPerUnitMultiplier=14f/Mathf.Max(1,radius);return image;}
+        // A picture from the Figma icon atlas (Resources/Icons/P90Icons.png).
+        Image IconImage(Transform parent,string icon,float x,float y,float size)
+        {
+            var image=Image(parent,"Icon "+icon,x,y,size,size,Color.white);image.sprite=UiIcons.Sprite(icon);image.preserveAspect=true;return image;
+        }
         Image Circle(Transform parent,string name,float x,float y,float size,Color color)
         {var image=Image(parent,name,x,y,size,size,color);image.sprite=circleSprite;return image;}
         Image Stretch(Transform parent,string name,Color color)
@@ -1155,7 +1252,7 @@ namespace DodgeballPrototype
         {
             var label=Node(parent,"Text",x,y,w,h).gameObject.AddComponent<TextMeshProUGUI>();
             label.font=heavy?bold:regular;label.text=text;label.fontSize=size;label.color=color;label.alignment=align;
-            label.raycastTarget=false;label.textWrappingMode=TextWrappingModes.Normal;label.overflowMode=TextOverflowModes.Overflow;return label;
+            label.spriteAsset=UiIcons.Asset;label.raycastTarget=false;label.textWrappingMode=TextWrappingModes.Normal;label.overflowMode=TextOverflowModes.Overflow;return label;
         }
         Button MakeButton(Transform parent,string caption,float x,float y,float w,float h,Style style,Action click)
         {
@@ -1183,7 +1280,7 @@ namespace DodgeballPrototype
             e.highlight=rt.gameObject.AddComponent<Image>();e.highlight.sprite=fadeSprite;e.highlight.color=new Color(Cyan.r,Cyan.g,Cyan.b,0);
             e.bar=Image(rt,"Accent",0,(h-34)/2,4,34,Cyan);
             e.label=Text(rt,caption,22,0,w-60,h,size,Muted,TextAlignmentOptions.Left);
-            e.chevron=Text(rt,"›",w-40,0,30,h,34,Cyan,TextAlignmentOptions.Left);
+            e.chevron=Text(rt,UiIcons.Tag("next"),w-40,0,30,h,26,Cyan,TextAlignmentOptions.Left);
             var button=rt.gameObject.AddComponent<Button>();button.transition=Selectable.Transition.None;button.onClick.AddListener(()=>click());
             if(hover!=null)rt.gameObject.AddComponent<HoverRelay>().Entered=hover;
             return e;
@@ -1248,7 +1345,7 @@ namespace DodgeballPrototype
         {
             var row=SettingRow(parent,y,title);
             var box=Card(row,"Selector",1008-24-380,12,380,48,FieldColor,10,true);
-            MakeButton(box,"‹",4,4,44,40,Style.Ghost,previous);MakeButton(box,"›",380-48,4,44,40,Style.Ghost,next);
+            MakeButton(box,UiIcons.Tag("prev"),4,4,44,40,Style.Ghost,previous);MakeButton(box,UiIcons.Tag("next"),380-48,4,44,40,Style.Ghost,next);
             return Text(box,"",52,0,276,48,18,Paper,TextAlignmentOptions.Center);
         }
         void SliderRow(Transform parent,float y,string title,float min,float max,float value,Action<float> changed)
@@ -1342,6 +1439,46 @@ namespace DodgeballPrototype
             for(int x=0;x<size;x++){float t=x/(size-1f);pixels[x]=new Color32(255,255,255,(byte)((1-t*t*(3-2*t))*255));}
             tex.SetPixels32(pixels);tex.Apply();
             return Sprite.Create(tex,new UnityEngine.Rect(0,0,size,1),new Vector2(.5f,.5f),100);
+        }
+    }
+
+    // UI icons drawn in Figma (file "P90", frame "P90 Icon Atlas") and exported to Resources/Icons/P90Icons.png:
+    // ten 128 px cells in a row. Text uses them as TextMeshPro sprites (<sprite name=...>), images as Sprites.
+    public static class UiIcons
+    {
+        static readonly string[] names={"refresh","prev","next","back","close","swap","dice","coin","dot","ring"};
+        const int Cell=128;
+        static TMP_SpriteAsset asset;static Texture2D atlas;
+        static readonly Dictionary<string,Sprite> sprites=new Dictionary<string,Sprite>();
+        static Texture2D Atlas{get{if(!atlas)atlas=Resources.Load<Texture2D>("Icons/P90Icons");return atlas;}}
+        public static TMP_SpriteAsset Asset
+        {
+            get
+            {
+                if(asset||!Atlas)return asset;
+                asset=ScriptableObject.CreateInstance<TMP_SpriteAsset>();asset.name="P90 Icons";asset.hideFlags=HideFlags.DontSave;
+                // Mark it as a current-format asset so TextMeshPro does not try to upgrade (and empty) it.
+                typeof(TMP_Asset).GetField("m_Version",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)?.SetValue(asset,"1.1.0");
+                asset.spriteSheet=Atlas;
+                for(int i=0;i<names.Length;i++)
+                {
+                    var glyph=new TMP_SpriteGlyph((uint)i,new UnityEngine.TextCore.GlyphMetrics(Cell,Cell,0,Cell*.76f,Cell),new UnityEngine.TextCore.GlyphRect(i*Cell,0,Cell,Cell),1,0);
+                    asset.spriteGlyphTable.Add(glyph);
+                    asset.spriteCharacterTable.Add(new TMP_SpriteCharacter(0xE000+(uint)i,asset,glyph){name=names[i],scale=1.45f});
+                }
+                var material=new Material(Shader.Find("TextMeshPro/Sprite"));material.mainTexture=Atlas;asset.material=material;
+                asset.UpdateLookupTables();
+                return asset;
+            }
+        }
+        // Rich-text tag for an icon. White icons take the text colour (tint); the coin keeps its own colours.
+        public static string Tag(string name,bool tint=true){return "<sprite name=\""+name+"\""+(tint?" tint=1":"")+">";}
+        public static Sprite Sprite(string name)
+        {
+            if(sprites.TryGetValue(name,out var sprite)&&sprite)return sprite;
+            int i=Array.IndexOf(names,name);if(i<0||!Atlas)return null;
+            sprite=UnityEngine.Sprite.Create(Atlas,new UnityEngine.Rect(i*Cell,0,Cell,Cell),new Vector2(.5f,.5f),100);sprite.name=name;
+            sprites[name]=sprite;return sprite;
         }
     }
 }

@@ -15,8 +15,8 @@ namespace DodgeballPrototype
     {
         public int level=1,xp,rankPoints,coins=300,protect;
         public int games,wins,losses,hits,catches,passes,kos,mvps,games1v1,games2v2;
-        public int color,hat,trail;
-        public List<int> ownedColors=new List<int>{0},ownedHats=new List<int>{0},ownedTrails=new List<int>{0};
+        public int color,hat,trail,ball;
+        public List<int> ownedColors=new List<int>{0},ownedHats=new List<int>{0},ownedTrails=new List<int>{0},ownedBalls=new List<int>{0};
         public List<MatchRecord> recent=new List<MatchRecord>();
     }
 
@@ -48,6 +48,8 @@ namespace DodgeballPrototype
             if(data.ownedColors==null||data.ownedColors.Count==0)data.ownedColors=new List<int>{0};
             if(data.ownedHats==null||data.ownedHats.Count==0)data.ownedHats=new List<int>{0};
             if(data.ownedTrails==null||data.ownedTrails.Count==0)data.ownedTrails=new List<int>{0};
+            if(data.ownedBalls==null||data.ownedBalls.Count==0)data.ownedBalls=new List<int>{0};
+            if(!data.ownedBalls.Contains(data.ball))data.ball=0;
             if(data.recent==null)data.recent=new List<MatchRecord>();
             data.level=Mathf.Max(1,data.level);
         }
@@ -126,8 +128,8 @@ namespace DodgeballPrototype
             Save();return r;
         }
 
-        public static List<int> Owned(int slot){var d=Data;return slot==0?d.ownedColors:slot==1?d.ownedHats:d.ownedTrails;}
-        public static int Equipped(int slot){var d=Data;return slot==0?d.color:slot==1?d.hat:d.trail;}
+        public static List<int> Owned(int slot){var d=Data;return slot==0?d.ownedColors:slot==1?d.ownedHats:slot==2?d.ownedTrails:d.ownedBalls;}
+        public static int Equipped(int slot){var d=Data;return slot==0?d.color:slot==1?d.hat:slot==2?d.trail:d.ball;}
         public static bool Unlocked(Cosmetics.Item item){return Data.level>=item.level&&Data.rankPoints>=item.rank;}
         // Buy (if needed and affordable) and equip. Returns false when locked or too expensive.
         public static bool BuyOrEquip(int slot,int index)
@@ -139,7 +141,7 @@ namespace DodgeballPrototype
                 if(!Unlocked(items[index])||d.coins<items[index].price)return false;
                 d.coins-=items[index].price;owned.Add(index);
             }
-            if(slot==0)d.color=index;else if(slot==1)d.hat=index;else d.trail=index;
+            if(slot==0)d.color=index;else if(slot==1)d.hat=index;else if(slot==2)d.trail=index;else d.ball=index;
             Save();return true;
         }
     }
@@ -148,7 +150,7 @@ namespace DodgeballPrototype
     public static class Cosmetics
     {
         public struct Item {public int price,level,rank;public Color swatch;public Item(int price,int level,int rank,Color swatch){this.price=price;this.level=level;this.rank=rank;this.swatch=swatch;}}
-        public static readonly string[] SlotKeys={"color","hat","trail"};
+        public static readonly string[] SlotKeys={"color","hat","trail","ball"};
         public static readonly Item[] Colors={
             new Item(0,1,0,new Color(.86f,.84f,.78f)), new Item(120,1,0,new Color(.45f,.95f,.78f)), new Item(150,1,0,new Color(.62f,.45f,1)),
             new Item(150,1,0,new Color(1,.5f,.68f)), new Item(200,3,0,new Color(.16f,.2f,.36f)), new Item(300,5,0,new Color(1,.78f,.28f)),
@@ -160,7 +162,11 @@ namespace DodgeballPrototype
         public static readonly Item[] Trails={
             new Item(0,1,0,Color.white), new Item(200,1,0,new Color(1,.45f,.1f)), new Item(200,1,0,new Color(.55f,.85f,1)),
             new Item(250,3,0,new Color(.5f,1,.3f)), new Item(350,8,0,new Color(1,.82f,.3f)), new Item(800,1,1200,new Color(.9f,.4f,1))};
-        public static Item[] Slot(int slot){return slot==0?Colors:slot==1?Hats:Trails;}
+        // Ball models (ArtSource/Blender/build_p90_balls.py). The room plays with the host's pick.
+        public static readonly Item[] Balls={
+            new Item(0,1,0,new Color(1,.5f,.08f)), new Item(200,1,0,new Color(.1f,.3f,.75f)), new Item(250,2,0,new Color(.9f,.4f,.1f)),
+            new Item(300,4,0,new Color(.8f,.95f,.2f)), new Item(600,1,700,new Color(1,.25f,.64f))};
+        public static Item[] Slot(int slot){return slot==0?Colors:slot==1?Hats:slot==2?Trails:Balls;}
         public static string Name(int slot,int index){return Loc.T("cos."+SlotKeys[slot]+"."+index);}
 
         public static Color Body(int index,Color fallback){return index<=0||index>=Colors.Length?fallback:Colors[index].swatch;}
@@ -171,11 +177,60 @@ namespace DodgeballPrototype
             color=index==5?Color.HSVToRGB(Mathf.Repeat(Time.time*.8f,1),.75f,1):Trails[index].swatch;return true;
         }
 
+        // The ball model, radius 1 (scale it to the ball). Main is the material the game tints while the ball is live.
+        public static Transform BuildBall(int index,Transform parent,out Material main)
+        {
+            index=Mathf.Clamp(index,0,Balls.Length-1);main=null;
+            var model=Resources.Load<GameObject>("Balls/Ball"+index);
+            if(!model)return null;
+            var instance=UnityEngine.Object.Instantiate(model,parent,false);instance.name="Ball model";
+            var made=new System.Collections.Generic.Dictionary<string,Material>();
+            foreach(var r in instance.GetComponentsInChildren<Renderer>())
+            {
+                var materials=r.sharedMaterials;
+                for(int i=0;i<materials.Length;i++)
+                {
+                    var source=materials[i];string n=source?source.name.Replace(" (Instance)",""):"Main";
+                    if(!made.TryGetValue(n,out var m))
+                    {
+                        Color c=source?source.color:Color.white;
+                        m=ArenaView.Surface(c,n.Contains("Glow")?2.4f:0);m.SetFloat("_Smoothness",n.Contains("Dark")?.75f:.35f);
+                        made[n]=m;if(n.Contains("Main")&&main==null)main=m;
+                    }
+                    materials[i]=m;
+                }
+                r.sharedMaterials=materials;
+            }
+            if(main==null)foreach(var pair in made)if(pair.Key.Contains("Glow")){main=pair.Value;break;}
+            return instance.transform;
+        }
+
         public static Transform BuildHat(int index,Transform parent)
         {
             if(index<=0||index>=Hats.Length)return null;
             var root=new GameObject("Hat").transform;root.SetParent(parent,false);
             Material main=ArenaView.Surface(Hats[index].swatch,index>=5?.6f:0),dark=ArenaView.Surface(new Color(.08f,.09f,.12f));
+            // Modelled hats (ArtSource/Blender/build_p90_hats.py), origin on the Head joint. Material names say the role.
+            var model=Resources.Load<GameObject>("Hats/Hat"+index);
+            if(model)
+            {
+                var instance=UnityEngine.Object.Instantiate(model,root,false);instance.name="Hat model";
+                Material glow=ArenaView.Surface(Hats[index].swatch,2.2f),accent=ArenaView.Surface(new Color(.95f,.15f,.25f),1.2f);
+                foreach(var r in instance.GetComponentsInChildren<Renderer>())
+                {
+                    var materials=r.sharedMaterials;
+                    for(int i=0;i<materials.Length;i++)
+                    {
+                        string n=materials[i]?materials[i].name:"";
+                        materials[i]=n.Contains("Glow")?glow:n.Contains("Dark")?dark:n.Contains("Accent")?accent:main;
+                    }
+                    r.sharedMaterials=materials;
+                }
+                foreach(var r in root.GetComponentsInChildren<Renderer>()){r.gameObject.layer=2;r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;}
+                return root;
+            }
+            // Fallback when the models are missing: primitives on top of the head.
+            var top=new GameObject("Fallback").transform;top.SetParent(root,false);top.localPosition=new Vector3(0,.5f,0);var holder=root;root=top;
             switch(index)
             {
                 case 1: // cap
@@ -198,8 +253,8 @@ namespace DodgeballPrototype
                     for(int i=0;i<5;i++){float a=i*72*Mathf.Deg2Rad;ArenaView.Shape("Point",PrimitiveType.Cube,root,new Vector3(Mathf.Sin(a)*.14f,.1f,Mathf.Cos(a)*.14f),new Vector3(.06f,.12f,.06f),main,false).transform.localRotation=Quaternion.Euler(0,i*72,45);}
                     break;
             }
-            foreach(var r in root.GetComponentsInChildren<Renderer>()){r.gameObject.layer=2;r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;}
-            return root;
+            foreach(var r in holder.GetComponentsInChildren<Renderer>()){r.gameObject.layer=2;r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;}
+            return holder;
         }
     }
 }

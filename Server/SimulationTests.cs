@@ -117,6 +117,7 @@ internal static class SimulationTests
             CheckBounce();
             CheckShockwave();
             CheckTeams();
+            CheckMaps();
             Console.WriteLine("PASS: "+passed+" simulation checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
@@ -679,6 +680,53 @@ internal static class SimulationTests
         g.State.ball2=new BallState{mode="ground",position=a1.position+new V3(0,.4f,0)};
         for(int i=0;i<5;i++)g.Step();
         Check(g.State.ball2.mode=="ground","A player holds one ball at a time");
+    }
+    // Two maps: both keep every spawn valid; the host picks the map; map 2's ramps and steps can be climbed.
+    static void CheckMaps()
+    {
+        for(int m=0;m<ArenaMap.Layouts.Length;m++)
+        {
+            ArenaMap.Use(m);string name=ArenaMap.Layouts[m].key;
+            bool spawnsOk=true;
+            foreach(var b in ArenaMap.BallSpawns)
+                foreach(var box in ArenaMap.Boxes)
+                {
+                    V3 lo=box.Min,hi=box.Max;
+                    if(b.x>lo.x-ArenaMap.BallRadius&&b.x<hi.x+ArenaMap.BallRadius&&b.z>lo.z-ArenaMap.BallRadius&&b.z<hi.z+ArenaMap.BallRadius&&b.y-ArenaMap.BallRadius<hi.y-.01f)spawnsOk=false;
+                }
+            Check(spawnsOk,name+": no ball spawn is inside a building");
+            bool teamOk=true;
+            for(int team=1;team<=2;team++)for(int slot=0;slot<2;slot++)
+            {V3 sp=ArenaMap.Spawn(team,slot,2);teamOk&=Math.Abs(ArenaMap.GroundUnder(sp.x,sp.z,sp.y+.1f)-sp.y)<.05f;}
+            Check(teamOk,name+": all four player spawns stand on the base balcony");
+        }
+        ArenaMap.Use(1);
+        Check(!ArenaMap.Clear(new V3(0,1.35f,-5),new V3(0,1.05f,5)),"Rooftop: the water tower blocks the straight line through the centre");
+        var climber=new PlayerState{position=new V3(-17,0,-18),grounded=true};
+        for(int i=0;i<150;i++)GameSimulation.Locomote(climber,new V3(0,0,8f/60),1f/60,false);
+        Check(climber.position.y>2.3f&&climber.position.z>-10,"Rooftop: the catwalk ramp leads up to 2.4 m");
+        var walker=new PlayerState{position=new V3(9,0,1),grounded=true};
+        for(int i=0;i<60;i++)GameSimulation.Locomote(walker,new V3(8f/60,0,0),1f/60,false);
+        Check(walker.position.y>1.3f,"Rooftop: the machine deck steps are walked up without jumping");
+        ArenaMap.Use(0);
+
+        var g=new GameSimulation(5);g.AddPlayer(1,"H");g.AddPlayer(2,"G");
+        g.LobbyCommand(2,"map",0,1,null);Check(g.State.map==0,"Only the host picks the map");
+        g.LobbyCommand(1,"map",0,1,null);Check(g.State.map==1&&ArenaMap.Current==1&&g.State.mapChoice==1,"The host's map shows in the lobby at once");
+        g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);
+        Check(g.State.phase!="waiting"&&ArenaMap.Current==1,"The match is played on the picked map");
+        g=new GameSimulation(9);g.AddPlayer(1,"H");g.AddPlayer(2,"G");
+        Check(ArenaMap.Current==0,"A new room starts on the harbor map");
+        g.LobbyCommand(1,"map",0,-1,null);g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);
+        Check(g.State.mapChoice==-1&&g.State.map>=0&&g.State.map<ArenaMap.Layouts.Length&&ArenaMap.Current==g.State.map,"Random map picks one of the maps at the start");
+        ArenaMap.Use(0);
+        g=new GameSimulation(11);g.AddPlayer(1,"H");g.AddPlayer(2,"G");
+        Check(g.State.ballSkin==0,"A new room plays with the classic ball");
+        g.LobbyCommand(2,"skin",0,3,null);Check(g.State.ballSkin==0,"Only the host picks the ball model");
+        g.LobbyCommand(1,"skin",0,4,null);Check(g.State.ballSkin==4,"The host's ball model is shown to the room");
+        g.LobbyCommand(1,"skin",0,GameSimulation.BallSkins,null);g.LobbyCommand(1,"skin",0,-1,null);Check(g.State.ballSkin==4,"Ball models out of range are ignored");
+        g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);g.LobbyCommand(1,"skin",0,1,null);
+        Check(g.State.ballSkin==4,"The ball model cannot change during a match");
     }
     static GameSimulation Ready(){var g=new GameSimulation(42);g.AddPlayer(1,"CYAN");g.AddPlayer(2,"CORAL");g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);for(int i=0;i<182;i++)g.Step();return g;}
     // The v4 map is built on these movement facts (ArtSource/MapDesign/arena-v4-measured.png).

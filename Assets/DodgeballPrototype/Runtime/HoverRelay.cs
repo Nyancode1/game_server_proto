@@ -10,4 +10,11 @@ namespace DodgeballPrototype
         public Action Entered;
         public void OnPointerEnter(PointerEventData eventData){Entered?.Invoke();}
     }
+    // Click and drag on a menu picture (the character preview): reports the horizontal drag in screen pixels.
+    public sealed class DragRelay : MonoBehaviour,IPointerDownHandler,IDragHandler
+    {
+        public Action<float> Dragged;
+        public void OnPointerDown(PointerEventData eventData){}
+        public void OnDrag(PointerEventData eventData){Dragged?.Invoke(eventData.delta.x);}
+    }
 }

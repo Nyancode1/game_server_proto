@@ -49,7 +49,75 @@ namespace DodgeballPrototype
         // The same box on both halves: "South ..." at -z and "North ..." at +z.
         static ArenaBox[] Pair(string name,float x,float z,float sx,float sz,float h,bool platform)
         {return new[]{B("South "+name,x,-z,sx,sz,h,platform),B("North "+name,x,z,sx,sz,h,platform)};}
-        public static readonly ArenaBox[] Boxes = Build();
+        // Two maps share the size, the movement numbers and the team spawns; only the buildings differ.
+        //   0 = Harbor Market (day): container yard, raised centre bridge, fountain plaza.
+        //   1 = Neon Rooftops (night): low blocked centre (water tower), high billboard catwalk in the west.
+        // The current map is static: one server process hosts one room, and the client follows World.map.
+        public sealed class Layout {public string key;public ArenaBox[] boxes;public ArenaRamp[] ramps;public V3[] ballSpawns;}
+        public static readonly Layout[] Layouts = {
+            new Layout{key="harbor",boxes=Build(),ramps=HarborRamps(),ballSpawns=HarborBalls()},
+            new Layout{key="rooftop",boxes=Rooftop(),ramps=RooftopRamps(),ballSpawns=RooftopBalls()}
+        };
+        public static int Current {get;private set;}
+        public static ArenaBox[] Boxes = Layouts[0].boxes;
+        public static ArenaRamp[] Ramps = Layouts[0].ramps;
+        public static V3[] BallSpawns = Layouts[0].ballSpawns;
+        public static int Clamp(int map){return map<0||map>=Layouts.Length?0:map;}
+        public static void Use(int map)
+        {
+            map=Clamp(map);Current=map;var l=Layouts[map];Boxes=l.boxes;Ramps=l.ramps;BallSpawns=l.ballSpawns;
+        }
+        static System.Collections.Generic.List<ArenaBox> Bounds()
+        {
+            return new System.Collections.Generic.List<ArenaBox>{
+                new ArenaBox("North boundary", new V3(0, 2, HalfZ), new V3(HalfX*2+1, 4, 1)),
+                new ArenaBox("South boundary", new V3(0, 2, -HalfZ), new V3(HalfX*2+1, 4, 1)),
+                new ArenaBox("West boundary", new V3(-HalfX, 2, 0), new V3(1, 4, HalfZ*2-1)),
+                new ArenaBox("East boundary", new V3(HalfX, 2, 0), new V3(1, 4, HalfZ*2-1))};
+        }
+        // Map 2 (Figma "Arena Map 2 — 네온 옥상"): the centre is low and blocked, the high ground is at the side.
+        //   Water tower 2.6 m cuts the straight lock-on line through the middle; four 1.4 m AC units are half cover.
+        //   West billboard catwalk 2.4 m x 20 m, ramps only from each team's end; a 4 m billboard hides the west alley.
+        //   East machine deck 1.35 m with 0.45 / 0.9 steps (walk up, no jump) and a 2.6 m elevator hut.
+        //   Solar rows 0.45 / 0.9, skylight 0.9 and a 1.0 m parapet: low ground to roll and hop across.
+        //   Bases keep the v5 balcony and spawns, with 1.4 m neon signs, 2.6 m stair towers and AC clusters.
+        static ArenaBox[] Rooftop()
+        {
+            var list=Bounds();
+            void Add(ArenaBox[] pair){list.AddRange(pair);}
+            list.Add(B("Rooftop water tower",0,0,3,3,2.6f,false));
+            Add(Pair("AC unit W",-5,3,2,1.5f,1.4f,true)); Add(Pair("AC unit E",5,3,2,1.5f,1.4f,true));
+            list.Add(B("Billboard catwalk",-17,0,4,20,2.4f,true));
+            list.Add(B("Billboard sign",-19.5f,0,1,14,4,false));
+            list.Add(B("Machine deck",17,0,6,10,1.35f,true));
+            list.Add(B("Machine deck step",13.2f,0,1.6f,4,.9f,true));
+            list.Add(B("Machine deck low step",11.7f,0,1.4f,4,.45f,true));
+            list.Add(B("Elevator hut",19,0,2,4,2.6f,false));
+            Add(Pair("base balcony",0,29.25f,16,4.5f,.9f,true));
+            Add(Pair("base step",0,26.4f,6,1.2f,.45f,true));
+            Add(Pair("neon sign W",-8,23.5f,5,1,1.4f,true)); Add(Pair("neon sign E",8,23.5f,5,1,1.4f,true));
+            Add(Pair("stair tower W",-13,28,3,4,2.6f,false)); Add(Pair("stair tower E",13,28,3,4,2.6f,false));
+            Add(Pair("AC cluster W",-19,24,4,2,1.4f,true)); Add(Pair("AC cluster E",19,24,4,2,1.4f,true));
+            Add(Pair("solar row low W",-7,13,6,1,.45f,true)); Add(Pair("solar row high W",-7,15,6,1,.9f,true));
+            Add(Pair("solar row low E",7,13,6,1,.45f,true)); Add(Pair("solar row high E",7,15,6,1,.9f,true));
+            Add(Pair("skylight",0,14,4,3,.9f,true));
+            Add(Pair("vent stack W",-11,9,1,1,2.6f,false)); Add(Pair("vent stack E",11,9,1,1,2.6f,false));
+            Add(Pair("water tank",-21,19,3,3,2.6f,false));
+            Add(Pair("neon kiosk",18,15,3,2,2.6f,false));
+            Add(Pair("parapet",0,19.5f,8,1,1,true));
+            Add(Pair("cargo box W",-11,19,2,2,1.4f,true)); Add(Pair("cargo box E",11,19,2,2,1.4f,true));
+            return list.ToArray();
+        }
+        static ArenaRamp[] RooftopRamps()
+        {
+            return new[]{new ArenaRamp("South catwalk ramp",-17,-16,-10,4,2.4f),new ArenaRamp("North catwalk ramp",-17,16,10,4,2.4f)};
+        }
+        static V3[] RooftopBalls()
+        {
+            float g=BallRadius+.05f;
+            return new[]{new V3(0,g,-6),new V3(0,g,6),new V3(-17,2.4f+g,0),new V3(16.5f,1.35f+g,0),
+                new V3(-3,g,-10),new V3(-3,g,10),new V3(14,g,-21),new V3(14,g,21)};
+        }
         static ArenaBox[] Build()
         {
             var list=new System.Collections.Generic.List<ArenaBox>{
@@ -94,14 +162,14 @@ namespace DodgeballPrototype
             Add(Pair("seat tier high",14,24,6,1.5f,1.35f,true));
             return list.ToArray();
         }
-        public static readonly ArenaRamp[] Ramps = {
+        static ArenaRamp[] HarborRamps() => new[] {
             new ArenaRamp("South bridge ramp",0,-9,-2,4,2.4f),
             new ArenaRamp("North bridge ramp",0,9,2,4,2.4f),
             // Watch towers: a ramp on the side facing the centre.
             new ArenaRamp("South tower ramp W",-19.5f,-21.5f,-26.5f,3,2.4f), new ArenaRamp("South tower ramp E",19.5f,-21.5f,-26.5f,3,2.4f),
             new ArenaRamp("North tower ramp W",-19.5f,21.5f,26.5f,3,2.4f), new ArenaRamp("North tower ramp E",19.5f,21.5f,26.5f,3,2.4f)
         };
-        public static readonly V3[] BallSpawns = {
+        static V3[] HarborBalls() => new[] {
             new V3(0,2.4f+BallRadius+.05f,.6f), new V3(-17,1.35f+BallRadius+.05f,.8f), new V3(22.5f,BallRadius+.05f,0),
             new V3(-9,BallRadius+.05f,-13), new V3(-9,BallRadius+.05f,13),
             new V3(9,BallRadius+.05f,-13), new V3(9,BallRadius+.05f,13)

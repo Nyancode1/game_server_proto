@@ -23,22 +23,28 @@ namespace DodgeballPrototype
             if(!collider){go.layer=2;go.GetComponent<Collider>().enabled=false;}
             return go;
         }
+        // Which map the drawn arena shows, and the colour behind it (day haze or night sky).
+        public static int BuiltMap {get;private set;}=-1;
+        public static Color Sky {get;private set;}=new Color(.055f,.085f,.12f);
         public static GameObject Build()
         {
+            bool night=ArenaMap.Current==1;BuiltMap=ArenaMap.Current;
             var root=new GameObject("P90 Arena");
-            var floor=Surface(new Color(.12f,.17f,.21f));var wall=Surface(new Color(.28f,.35f,.39f));
-            var platform=Surface(new Color(.19f,.29f,.33f));var dark=Surface(new Color(.045f,.065f,.09f));
-            var cyan=Surface(Cyan,.5f);var orange=Surface(Coral,.4f);var white=Surface(new Color(.52f,.65f,.68f));
+            // Harbor Market is a day map; Neon Rooftops is night: dark asphalt, violet walls, neon trim.
+            var floor=Surface(night?new Color(.07f,.065f,.1f):new Color(.12f,.17f,.21f));var wall=Surface(night?new Color(.17f,.16f,.24f):new Color(.28f,.35f,.39f));
+            var platform=Surface(night?new Color(.14f,.13f,.21f):new Color(.19f,.29f,.33f));var dark=Surface(night?new Color(.03f,.028f,.05f):new Color(.045f,.065f,.09f));
+            var cyan=Surface(Cyan,night?1.2f:.5f);var orange=Surface(Coral,night?1f:.4f);var white=Surface(night?new Color(.36f,.33f,.5f):new Color(.52f,.65f,.68f));
+            var neon=night?new Neon():null;
             float hx=ArenaMap.HalfX,hz=ArenaMap.HalfZ;
             Shape("Court",PrimitiveType.Cube,root.transform,new Vector3(0,-.3f,0),new Vector3(hx*2+1,.6f,hz*2+1),floor);
             var palette=new Palette(wall,white,cyan,orange,dark);
             foreach(ArenaBox box in ArenaMap.Boxes)
             {
                 // Boundaries stay simple primitives: a 49 m wall would stretch the kit's panel detail.
-                if(Prop(box,root.transform,palette))continue;
+                if(night?Rooftop(box,root.transform,palette,neon):Prop(box,root.transform,palette))continue;
                 if(box.name.Contains("boundary")||!Kit(box,root.transform,palette))
                 {
-                    Material accent=box.center.z<0?cyan:box.center.z>0?orange:white;
+                    Material accent=box.center.z<0?cyan:box.center.z>0?orange:night?neon.violet:white;
                     Shape(box.name,PrimitiveType.Cube,root.transform,ToUnity(box.center),ToUnity(box.size),box.platform?platform:wall);
                     Shape(box.name+" cap",PrimitiveType.Cube,root.transform,ToUnity(box.center)+Vector3.up*(box.size.y/2+.025f),new Vector3(box.size.x+.035f,.045f,box.size.z+.035f),accent,false);
                 }
@@ -49,7 +55,7 @@ namespace DodgeballPrototype
                 var mesh=RampMesh(ramp);go.GetComponent<MeshFilter>().sharedMesh=mesh;
                 go.GetComponent<MeshRenderer>().sharedMaterials=new[]{white,platform};go.GetComponent<MeshCollider>().sharedMesh=mesh;
             }
-            BuildZones(root.transform,dark,white,cyan,orange);
+            if(night)BuildRooftopZones(root.transform,dark,cyan,orange,neon);else BuildZones(root.transform,dark,white,cyan,orange);
             foreach(V3 point in ArenaMap.BallSpawns)
             {
                 Vector3 p=ToUnity(point);p.y-=ArenaMap.BallRadius;
@@ -60,14 +66,255 @@ namespace DodgeballPrototype
             {
                 float x=i%2==0?-hx+1.5f:hx-1.5f,z=i<2?-hz+1.5f:hz-1.5f;
                 Shape("Floodlight mast",PrimitiveType.Cube,root.transform,new Vector3(x,4,z),new Vector3(.2f,8,.2f),dark,false);
-                Shape("Floodlight",PrimitiveType.Cube,root.transform,new Vector3(x,8,z),new Vector3(1.2f,.18f,.6f),white,false);
+                Shape("Floodlight",PrimitiveType.Cube,root.transform,new Vector3(x,8,z),new Vector3(1.2f,.18f,.6f),night?neon.window:white,false);
             }
-            var lighting=new GameObject("Arena Sun");lighting.transform.SetParent(root.transform);lighting.transform.rotation=Quaternion.Euler(48,-35,0);
-            var light=lighting.AddComponent<Light>();light.type=LightType.Directional;light.color=new Color(.93f,.96f,1);light.intensity=1.8f;light.shadows=LightShadows.Soft;
-            RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Flat;RenderSettings.ambientLight=new Color(.5f,.57f,.65f);
-            RenderSettings.fog=true;RenderSettings.fogColor=new Color(.055f,.085f,.12f);RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogStartDistance=60;RenderSettings.fogEndDistance=130;
+            var lighting=new GameObject(night?"Arena Moon":"Arena Sun");lighting.transform.SetParent(root.transform);lighting.transform.rotation=Quaternion.Euler(night?55:48,night?140:-35,0);
+            var light=lighting.AddComponent<Light>();light.type=LightType.Directional;light.shadows=LightShadows.Soft;
+            if(night)
+            {
+                light.color=new Color(.62f,.66f,1);light.intensity=.6f;
+                Sky=new Color(.05f,.03f,.1f);
+                RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Flat;RenderSettings.ambientLight=new Color(.25f,.21f,.38f);
+                RenderSettings.fog=true;RenderSettings.fogColor=Sky;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogStartDistance=45;RenderSettings.fogEndDistance=150;
+                Skyline(root.transform,neon);
+            }
+            else
+            {
+                light.color=new Color(.93f,.96f,1);light.intensity=1.8f;
+                Sky=new Color(.055f,.085f,.12f);
+                RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Flat;RenderSettings.ambientLight=new Color(.5f,.57f,.65f);
+                RenderSettings.fog=true;RenderSettings.fogColor=Sky;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogStartDistance=60;RenderSettings.fogEndDistance=130;
+            }
             return root;
         }
+        // Neon Rooftops colours from the Figma plan: magenta, violet and cyan tubes, warm window light.
+        sealed class Neon
+        {
+            public readonly Material magenta=Surface(new Color(1,.25f,.64f),2.2f),violet=Surface(new Color(.55f,.36f,.97f),2f),
+                cyan=Surface(new Color(.13f,.83f,.93f),2f),window=Surface(new Color(1,.82f,.4f),1.6f),
+                asphalt=Surface(new Color(.085f,.08f,.115f)),seam=Surface(new Color(.04f,.035f,.06f)),metal=Surface(new Color(.3f,.31f,.37f)),
+                metalLight=Surface(new Color(.46f,.47f,.54f)),glass=Surface(new Color(.35f,.75f,.9f),.7f),solar=Surface(new Color(.07f,.12f,.3f),.15f),
+                concrete=Surface(new Color(.24f,.23f,.29f)),hazard=Surface(new Color(.95f,.7f,.15f),.4f),red=Surface(new Color(1,.12f,.1f),3);
+        }
+        static void NeonLight(Transform parent,Vector3 position,Color color,float range,float intensity)
+        {
+            var l=new GameObject("Neon light").AddComponent<Light>();l.transform.SetParent(parent,false);l.transform.localPosition=position;
+            l.type=LightType.Point;l.color=color;l.range=range;l.intensity=intensity;l.shadows=LightShadows.None;
+        }
+        // Night city around the roof: dark towers below and beside it with rows of lit windows. Look only.
+        static void Skyline(Transform root,Neon neon)
+        {
+            var tower=Surface(new Color(.05f,.045f,.08f));var random=new System.Random(90);
+            var holder=new GameObject("Skyline").transform;holder.SetParent(root,false);
+            for(int i=0;i<28;i++)
+            {
+                float angle=i/28f*Mathf.PI*2+(float)random.NextDouble()*.15f,distance=48+(float)random.NextDouble()*30;
+                float w=6+(float)random.NextDouble()*9,d=6+(float)random.NextDouble()*9,top=-6+(float)random.NextDouble()*34;
+                var pos=new Vector3(Mathf.Cos(angle)*distance*.85f,0,Mathf.Sin(angle)*distance*1.1f);
+                const float bottom=-70;
+                Shape("Tower",PrimitiveType.Cube,holder,new Vector3(pos.x,(top+bottom)/2,pos.z),new Vector3(w,top-bottom,d),tower,false);
+                Material accent=i%5==0?neon.magenta:i%7==0?neon.cyan:neon.window;
+                for(float y=top-2;y>top-26;y-=3.2f)
+                    if(random.NextDouble()<.65)Shape("Windows",PrimitiveType.Cube,holder,new Vector3(pos.x,y,pos.z),new Vector3(w+.05f,.35f,d*.6f),random.NextDouble()<.3?accent:neon.window,false);
+                if(i%3==0)Shape("Roof beacon",PrimitiveType.Cube,holder,new Vector3(pos.x,top+.4f,pos.z),new Vector3(.5f,.5f,.5f),neon.red,false);
+            }
+        }
+        // Night roof floor: asphalt with membrane seams, glowing roof edge, a helipad in front of each base.
+        static void BuildRooftopZones(Transform root,Material dark,Material cyan,Material coral,Neon neon)
+        {
+            float hx=ArenaMap.HalfX-.5f,hz=ArenaMap.HalfZ-.5f;const float band=22;
+            var baseA=Surface(new Color(.04f,.12f,.16f));var baseB=Surface(new Color(.17f,.06f,.1f));
+            Shape("Floor roof",PrimitiveType.Cube,root,new Vector3(0,.003f,0),new Vector3(2*hx,.006f,band*2),neon.asphalt,false);
+            Shape("Floor base south",PrimitiveType.Cube,root,new Vector3(0,.003f,-(band+hz)/2),new Vector3(2*hx,.006f,hz-band),baseA,false);
+            Shape("Floor base north",PrimitiveType.Cube,root,new Vector3(0,.003f,(band+hz)/2),new Vector3(2*hx,.006f,hz-band),baseB,false);
+            for(float x=-hx+4;x<hx;x+=4)Shape("Roof seam X",PrimitiveType.Cube,root,new Vector3(x,.008f,0),new Vector3(.06f,.006f,band*2),neon.seam,false);
+            for(float z=-band+4;z<band;z+=4)Shape("Roof seam Z",PrimitiveType.Cube,root,new Vector3(0,.008f,z),new Vector3(2*hx,.006f,.06f),neon.seam,false);
+            Shape("Roof edge W",PrimitiveType.Cube,root,new Vector3(-hx+.1f,.012f,0),new Vector3(.12f,.006f,2*hz),neon.violet,false);
+            Shape("Roof edge E",PrimitiveType.Cube,root,new Vector3(hx-.1f,.012f,0),new Vector3(.12f,.006f,2*hz),neon.violet,false);
+            Shape("South catwalk lane",PrimitiveType.Cube,root,new Vector3(-17,.01f,-19),new Vector3(.12f,.006f,6),cyan,false);
+            Shape("North catwalk lane",PrimitiveType.Cube,root,new Vector3(-17,.01f,19),new Vector3(.12f,.006f,6),coral,false);
+            for(int k=0;k<24;k++)
+            {
+                float a=k/24f*Mathf.PI*2;
+                var seg=Shape("Centre ring",PrimitiveType.Cube,root,new Vector3(Mathf.Cos(a)*3.2f,.011f,Mathf.Sin(a)*3.2f),new Vector3(.9f,.006f,.1f),neon.magenta,false);
+                seg.transform.localRotation=Quaternion.Euler(0,-a*Mathf.Rad2Deg+90,0);
+            }
+            Shape("South baseline",PrimitiveType.Cube,root,new Vector3(0,.012f,-band),new Vector3(2*hx,.006f,.14f),cyan,false);
+            Shape("North baseline",PrimitiveType.Cube,root,new Vector3(0,.012f,band),new Vector3(2*hx,.006f,.14f),coral,false);
+            foreach(int side in new[]{-1,1})
+            {
+                Material team=side<0?cyan:coral;Vector3 c=new Vector3(0,.014f,side*23.9f);
+                Shape("Helipad",PrimitiveType.Cylinder,root,c,new Vector3(3.4f,.006f,3.4f),dark,false);
+                for(int k=0;k<20;k++)
+                {
+                    float a=k/20f*Mathf.PI*2;
+                    var seg=Shape("Helipad ring",PrimitiveType.Cube,root,c+new Vector3(Mathf.Cos(a)*1.55f,.004f,Mathf.Sin(a)*1.55f),new Vector3(.5f,.006f,.08f),team,false);
+                    seg.transform.localRotation=Quaternion.Euler(0,-a*Mathf.Rad2Deg+90,0);
+                }
+                Shape("Helipad H",PrimitiveType.Cube,root,c+new Vector3(-.45f,.006f,0),new Vector3(.16f,.006f,1.3f),neon.window,false);
+                Shape("Helipad H",PrimitiveType.Cube,root,c+new Vector3(.45f,.006f,0),new Vector3(.16f,.006f,1.3f),neon.window,false);
+                Shape("Helipad H",PrimitiveType.Cube,root,c+new Vector3(0,.006f,0),new Vector3(.9f,.006f,.16f),neon.window,false);
+            }
+            for(int team=1;team<=2;team++)for(int slot=0;slot<2;slot++)
+            {
+                Vector3 p=ToUnity(ArenaMap.Spawn(team,slot,2));p.y=.905f;
+                Shape("Spawn mark",PrimitiveType.Cylinder,root,p,new Vector3(1.3f,.01f,1.3f),team==1?cyan:coral,false);
+            }
+        }
+        // Neon Rooftops buildings, made of primitives over the plain collision box (as Prop does for the harbor).
+        static bool Rooftop(ArenaBox box,Transform parent,Palette pal,Neon neon)
+        {
+            string n=box.name.ToLowerInvariant();
+            if(n.Contains("boundary"))return false;
+            var holder=new GameObject(box.name);holder.transform.SetParent(parent,false);holder.transform.localPosition=ToUnity(box.center);
+            Transform t=holder.transform;Vector3 s=ToUnity(box.size);float half=s.y/2;
+            Material team=box.center.z<-.5f?pal.cyan:box.center.z>.5f?pal.coral:neon.violet;
+            if(n.Contains("water tower"))
+            {
+                float tank=1.7f;
+                for(int k=0;k<4;k++)Shape("Leg",PrimitiveType.Cube,t,new Vector3((k%2==0?-1:1)*(s.x/2-.25f),-half+(s.y-tank)/2,(k<2?-1:1)*(s.z/2-.25f)),new Vector3(.22f,s.y-tank,.22f),neon.metal,false);
+                Shape("Brace",PrimitiveType.Cube,t,new Vector3(0,-half+.5f,0),new Vector3(s.x-.4f,.12f,s.z-.4f),neon.metal,false);
+                Shape("Pipe",PrimitiveType.Cylinder,t,new Vector3(0,-half+(s.y-tank)/2,0),new Vector3(.9f,(s.y-tank)/2,.9f),neon.concrete,false);
+                Shape("Tank",PrimitiveType.Cylinder,t,new Vector3(0,half-tank/2,0),new Vector3(s.x,tank/2,s.z),pal.wood,false);
+                Shape("Tank band",PrimitiveType.Cylinder,t,new Vector3(0,half-tank*.35f,0),new Vector3(s.x+.06f,.06f,s.z+.06f),neon.magenta,false);
+                Shape("Tank roof",PrimitiveType.Sphere,t,new Vector3(0,half,0),new Vector3(s.x*.95f,.5f,s.z*.95f),neon.concrete,false);
+                NeonLight(t,new Vector3(0,half-tank*.35f,0),new Color(1,.25f,.64f),7,1.6f);
+            }
+            else if(n.Contains("water tank"))
+            {
+                Shape("Tank",PrimitiveType.Cylinder,t,Vector3.zero,new Vector3(s.x,half,s.z),neon.metal,false);
+                Shape("Tank band",PrimitiveType.Cylinder,t,new Vector3(0,half*.4f,0),new Vector3(s.x+.05f,.05f,s.z+.05f),neon.cyan,false);
+                Shape("Ladder",PrimitiveType.Cube,t,new Vector3(0,0,-s.z/2-.05f),new Vector3(.5f,s.y,.08f),neon.metalLight,false);
+            }
+            else if(n.Contains("ac unit")||n.Contains("ac cluster"))
+            {
+                Shape("Body",PrimitiveType.Cube,t,Vector3.zero,s,neon.metalLight,false);
+                Shape("Base",PrimitiveType.Cube,t,new Vector3(0,-half+.06f,0),new Vector3(s.x+.1f,.12f,s.z+.1f),neon.seam,false);
+                int fans=s.x>3?2:1;
+                for(int k=0;k<fans;k++)
+                {
+                    float x=fans==1?0:(k==0?-1:1)*s.x/4,d=Mathf.Min(s.z,s.x/fans)*.75f;
+                    Shape("Fan",PrimitiveType.Cylinder,t,new Vector3(x,half+.01f,0),new Vector3(d,.02f,d),neon.seam,false);
+                }
+                Shape("Status strip",PrimitiveType.Cube,t,new Vector3(0,half-.15f,-s.z/2-.01f),new Vector3(s.x*.7f,.06f,.02f),team,false);
+                Shape("Status strip",PrimitiveType.Cube,t,new Vector3(0,half-.15f,s.z/2+.01f),new Vector3(s.x*.7f,.06f,.02f),team,false);
+            }
+            else if(n.Contains("billboard sign"))
+            {
+                Shape("Frame",PrimitiveType.Cube,t,Vector3.zero,s,neon.seam,false);
+                float panel=s.z/2-.3f;
+                for(int k=0;k<2;k++)
+                {
+                    float z=(k==0?-1:1)*(panel/2+.15f);Material face=k==0?neon.magenta:neon.cyan;
+                    Shape("Panel",PrimitiveType.Cube,t,new Vector3(s.x/2+.01f,.3f,z),new Vector3(.02f,s.y-1.4f,panel),k==0?neon.violet:neon.glass,false);
+                    Shape("Tube",PrimitiveType.Cube,t,new Vector3(s.x/2+.04f,half-.45f,z),new Vector3(.05f,.08f,panel),face,false);
+                    Shape("Tube",PrimitiveType.Cube,t,new Vector3(s.x/2+.04f,-half+1.05f,z),new Vector3(.05f,.08f,panel),face,false);
+                    for(int b=0;b<3;b++)Shape("Glyph",PrimitiveType.Cube,t,new Vector3(s.x/2+.04f,.3f+(b-1)*.6f,z+(b-1)*.8f),new Vector3(.05f,.18f,panel*.5f),neon.window,false);
+                }
+                NeonLight(t,new Vector3(s.x/2+2.5f,.5f,-panel/2),new Color(1,.25f,.64f),12,2.2f);
+                NeonLight(t,new Vector3(s.x/2+2.5f,.5f,panel/2),new Color(.13f,.83f,.93f),12,2.2f);
+            }
+            else if(n.Contains("catwalk"))
+            {
+                Shape("Deck",PrimitiveType.Cube,t,new Vector3(0,half-.12f,0),new Vector3(s.x,.24f,s.z),neon.metal,false);
+                Shape("Grating",PrimitiveType.Cube,t,new Vector3(0,half+.005f,0),new Vector3(s.x-.3f,.01f,s.z-.3f),neon.seam,false);
+                for(float z=-s.z/2+1;z<s.z/2;z+=4)
+                    for(int k=0;k<2;k++)Shape("Support",PrimitiveType.Cube,t,new Vector3((k==0?-1:1)*(s.x/2-.3f),-.12f,z),new Vector3(.25f,s.y-.24f,.25f),neon.concrete,false);
+                Shape("Edge tube",PrimitiveType.Cube,t,new Vector3(s.x/2+.02f,half-.12f,0),new Vector3(.05f,.06f,s.z),neon.cyan,false);
+                Shape("Edge tube",PrimitiveType.Cube,t,new Vector3(-s.x/2-.02f,half-.12f,0),new Vector3(.05f,.06f,s.z),neon.magenta,false);
+            }
+            else if(n.Contains("machine deck"))
+            {
+                Shape("Deck",PrimitiveType.Cube,t,Vector3.zero,s,neon.metal,false);
+                Shape("Plate",PrimitiveType.Cube,t,new Vector3(0,half+.005f,0),new Vector3(s.x-.2f,.01f,s.z-.2f),neon.metalLight,false);
+                for(float z=-s.z/2+.3f;z<s.z/2;z+=.9f)Shape("Hazard",PrimitiveType.Cube,t,new Vector3(-s.x/2-.01f,half-.1f,z),new Vector3(.02f,.14f,.45f),neon.hazard,false);
+                if(!n.Contains("step"))for(int k=0;k<2;k++)Shape("Generator",PrimitiveType.Cube,t,new Vector3(1.2f,half+.01f,(k==0?-1:1)*3.2f),new Vector3(1.6f,.02f,2.2f),neon.seam,false);
+            }
+            else if(n.Contains("elevator hut")||n.Contains("stair tower"))
+            {
+                Shape("Hut",PrimitiveType.Cube,t,Vector3.zero,s,neon.concrete,false);
+                Shape("Roof",PrimitiveType.Cube,t,new Vector3(0,half+.06f,0),new Vector3(s.x+.2f,.12f,s.z+.2f),neon.seam,false);
+                float face=box.center.z>.5f?-1:box.center.z<-.5f?1:0;
+                if(face!=0)
+                {
+                    Shape("Door",PrimitiveType.Cube,t,new Vector3(0,-half+1.05f,face*(s.z/2+.01f)),new Vector3(1,2.1f,.02f),neon.window,false);
+                    Shape("Sign",PrimitiveType.Cube,t,new Vector3(0,half-.3f,face*(s.z/2+.02f)),new Vector3(s.x*.7f,.12f,.03f),team,false);
+                }
+                else
+                {
+                    Shape("Door",PrimitiveType.Cube,t,new Vector3(-s.x/2-.01f,-half+1.05f,0),new Vector3(.02f,2.1f,1),neon.window,false);
+                    Shape("Sign",PrimitiveType.Cube,t,new Vector3(-s.x/2-.02f,half-.3f,0),new Vector3(.03f,.12f,s.z*.7f),neon.violet,false);
+                }
+            }
+            else if(n.Contains("solar"))
+            {
+                Shape("Frame",PrimitiveType.Cube,t,new Vector3(0,-half*.5f,0),new Vector3(s.x,s.y*.5f,s.z*.5f),neon.metal,false);
+                var panel=Shape("Panel",PrimitiveType.Cube,t,new Vector3(0,half*.4f,0),new Vector3(s.x,.06f,s.z*1.05f),neon.solar,false);
+                panel.transform.localRotation=Quaternion.Euler(-22,0,0);
+                for(float x=-s.x/2+1;x<s.x/2;x+=1)
+                {
+                    var line=Shape("Cell line",PrimitiveType.Cube,t,new Vector3(x,half*.4f+.035f,0),new Vector3(.03f,.01f,s.z),neon.violet,false);
+                    line.transform.localRotation=Quaternion.Euler(-22,0,0);
+                }
+            }
+            else if(n.Contains("skylight"))
+            {
+                Shape("Curb",PrimitiveType.Cube,t,new Vector3(0,-half*.4f,0),new Vector3(s.x,s.y*.6f,s.z),neon.concrete,false);
+                Shape("Glass",PrimitiveType.Cube,t,new Vector3(0,half*.6f,0),new Vector3(s.x-.2f,s.y*.4f,s.z-.2f),neon.glass,false);
+                for(float x=-s.x/2+1;x<s.x/2;x+=1)Shape("Mullion",PrimitiveType.Cube,t,new Vector3(x,half+.01f,0),new Vector3(.06f,.02f,s.z-.2f),neon.metalLight,false);
+                NeonLight(t,new Vector3(0,half+.6f,0),new Color(.35f,.75f,.9f),5,1.2f);
+            }
+            else if(n.Contains("vent stack"))
+            {
+                Shape("Stack",PrimitiveType.Cylinder,t,Vector3.zero,new Vector3(s.x*.8f,half,s.z*.8f),neon.metalLight,false);
+                Shape("Cap",PrimitiveType.Cylinder,t,new Vector3(0,half+.05f,0),new Vector3(s.x,.06f,s.z),neon.metal,false);
+                Shape("Beacon",PrimitiveType.Sphere,t,new Vector3(0,half+.2f,0),Vector3.one*.2f,neon.red,false);
+                Shape("Collar",PrimitiveType.Cylinder,t,new Vector3(0,-half+.5f,0),new Vector3(s.x*.85f,.04f,s.z*.85f),team,false);
+            }
+            else if(n.Contains("neon sign"))
+            {
+                Shape("Base",PrimitiveType.Cube,t,new Vector3(0,-half+.25f,0),new Vector3(s.x,.5f,s.z),neon.concrete,false);
+                Shape("Back",PrimitiveType.Cube,t,new Vector3(0,.25f,0),new Vector3(s.x,s.y-.5f,s.z*.3f),neon.seam,false);
+                float side=box.center.z>0?-1:1;
+                Shape("Tube frame",PrimitiveType.Cube,t,new Vector3(0,half-.06f,side*s.z*.17f),new Vector3(s.x,.08f,.06f),neon.magenta,false);
+                Shape("Tube frame",PrimitiveType.Cube,t,new Vector3(0,-half+.56f,side*s.z*.17f),new Vector3(s.x,.08f,.06f),neon.magenta,false);
+                for(int k=0;k<4;k++)Shape("Letter",PrimitiveType.Cube,t,new Vector3(-s.x/2+.8f+k*1.15f,.25f,side*s.z*.17f),new Vector3(.12f,.5f,.06f),k%2==0?neon.cyan:team,false);
+                NeonLight(t,new Vector3(0,.3f,side*1.5f),new Color(1,.25f,.64f),6,1.4f);
+            }
+            else if(n.Contains("kiosk"))
+            {
+                Shape("Kiosk",PrimitiveType.Cube,t,Vector3.zero,s,neon.concrete,false);
+                float side=box.center.x>0?-1:1;
+                Shape("Window",PrimitiveType.Cube,t,new Vector3(side*(s.x/2+.01f),-.1f,0),new Vector3(.02f,1.2f,s.z*.8f),neon.window,false);
+                Shape("Roof tube",PrimitiveType.Cube,t,new Vector3(0,half-.1f,0),new Vector3(s.x+.08f,.1f,s.z+.08f),neon.magenta,false);
+                Shape("Awning",PrimitiveType.Cube,t,new Vector3(side*(s.x/2+.35f),.75f,0),new Vector3(.7f,.08f,s.z),neon.violet,false);
+                NeonLight(t,new Vector3(side*(s.x/2+1.2f),.5f,0),new Color(1,.82f,.4f),7,1.8f);
+            }
+            else if(n.Contains("parapet"))
+            {
+                Shape("Wall",PrimitiveType.Cube,t,Vector3.zero,s,neon.concrete,false);
+                Shape("Coping",PrimitiveType.Cube,t,new Vector3(0,half+.03f,0),new Vector3(s.x+.1f,.06f,s.z+.1f),neon.metalLight,false);
+                Shape("Stripe",PrimitiveType.Cube,t,Vector3.zero,new Vector3(s.x+.02f,.08f,s.z+.02f),team,false);
+            }
+            else if(n.Contains("cargo box"))
+            {
+                Shape("Box",PrimitiveType.Cube,t,Vector3.zero,s,neon.metal,false);
+                for(int k=0;k<2;k++)Shape("Strap",PrimitiveType.Cube,t,new Vector3((k==0?-1:1)*s.x*.3f,0,0),new Vector3(.1f,s.y+.02f,s.z+.02f),neon.seam,false);
+                Shape("Label",PrimitiveType.Cube,t,new Vector3(0,half+.005f,0),new Vector3(s.x*.4f,.01f,s.z*.4f),team,false);
+            }
+            else if(n.Contains("balcony")||n.Contains("base step"))
+            {
+                Shape("Deck",PrimitiveType.Cube,t,Vector3.zero,s,neon.concrete,false);
+                Shape("Top",PrimitiveType.Cube,t,new Vector3(0,half+.005f,0),new Vector3(s.x-.1f,.01f,s.z-.1f),neon.asphalt,false);
+                float front=box.center.z>0?-1:1;
+                Shape("Edge tube",PrimitiveType.Cube,t,new Vector3(0,half-.04f,front*(s.z/2+.02f)),new Vector3(s.x,.06f,.04f),team,false);
+            }
+            else{Object.Destroy(holder);return false;}
+            foreach(var r in holder.GetComponentsInChildren<Renderer>())r.gameObject.layer=2;
+            var collider=holder.AddComponent<BoxCollider>();collider.size=s;
+            return true;
+        }
+
         // Each zone gets its own floor so players can tell where they are at a glance:
         // yard = rusty concrete with hazard stripes, centre = dark steel, plaza = pale tiles, bases = team colour.
         // v5 layout (48 x 64): the middle band |z| < 22 is split yard / centre / plaza; each base fills |z| 22..32.
@@ -271,6 +518,7 @@ namespace DodgeballPrototype
 
     public sealed class PlayerAvatar
     {
+        static readonly string Dot=UiIcons.Tag("dot");
         public readonly GameObject Root;public readonly Transform Body,LeftArm,RightArm;
         readonly Transform marker;readonly TMP_Text label;readonly Material suit;Color teamColor;
         readonly P90AvatarAnimator animated;
@@ -282,7 +530,7 @@ namespace DodgeballPrototype
         // goes on its "Ivory" parts; the hat sits on the head bone. All of it is look only.
         readonly System.Collections.Generic.List<Material> teamParts=new System.Collections.Generic.List<Material>(),bodyParts=new System.Collections.Generic.List<Material>();
         readonly System.Collections.Generic.List<Color> bodyDefaults=new System.Collections.Generic.List<Color>();
-        readonly Transform head;Transform hat;int shownTeam=-1,shownColor=-1,shownHat=-1;
+        readonly Transform head;Quaternion headToHat=Quaternion.identity;Transform hat;int shownTeam=-1,shownColor=-1,shownHat=-1;
         public Transform BallGrip {get{return animated?animated.Grip:null;}}
         public Color TeamColor {get{return teamColor;}}
         Vector3 previous;
@@ -301,6 +549,9 @@ namespace DodgeballPrototype
                 LeftArm=System.Array.Find(bones,t=>t.name=="UpperArm.L");
                 RightArm=System.Array.Find(bones,t=>t.name=="UpperArm.R");
                 head=System.Array.Find(bones,t=>t.name=="Head");
+                // In the model's rest pose the hat frame is the model's own frame (forward +Z); keep that offset
+                // so a hat follows every nod and turn of the head.
+                if(head)headToHat=Quaternion.Inverse(head.rotation)*instance.transform.rotation;
                 foreach(var r in instance.GetComponentsInChildren<Renderer>())
                 {
                     var materials=r.materials;
@@ -308,7 +559,8 @@ namespace DodgeballPrototype
                     {
                         if(!m)continue;
                         if(m.name.Contains("Team"))teamParts.Add(m);
-                        else if(m.name.Contains("Ivory")){bodyParts.Add(m);bodyDefaults.Add(m.color);}
+                        // Body colour: the old player model calls it Ivory, the round human White.
+                        else if(m.name.Contains("Ivory")||m.name.Contains("White")){bodyParts.Add(m);bodyDefaults.Add(m.color);}
                     }
                 }
             }
@@ -335,7 +587,7 @@ namespace DodgeballPrototype
             stars.gameObject.SetActive(false);
             var text=new GameObject("Player label");text.layer=2;text.transform.SetParent(Root.transform,false);text.transform.localPosition=new Vector3(0,2.25f,0);
             label=text.AddComponent<TextMeshPro>();label.font=Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
-            label.fontSize=2.5f;label.alignment=TextAlignmentOptions.Center;label.rectTransform.sizeDelta=new Vector2(4,1);label.color=teamColor;
+            label.spriteAsset=UiIcons.Asset;label.fontSize=2.5f;label.alignment=TextAlignmentOptions.Center;label.rectTransform.sizeDelta=new Vector2(4,1);label.color=teamColor;
         }
         void Dress(PlayerState p)
         {
@@ -378,8 +630,8 @@ namespace DodgeballPrototype
             // The hat follows the head bone (after the animator has posed it this frame).
             if(hat)
             {
-                Vector3 top=head?head.position+Vector3.up*.2f:pos+Vector3.up*1.9f;
-                hat.position=top;hat.rotation=head?Quaternion.Euler(0,head.eulerAngles.y,0):Root.transform.rotation;
+                Vector3 top=head?head.position:pos+Vector3.up*1.57f;
+                hat.position=top;hat.rotation=head?head.rotation*headToHat:Root.transform.rotation;
                 hat.gameObject.SetActive(p.hp>0);
             }
             starFade=Mathf.MoveTowards(starFade,p.dazeLeft>0?1:0,dt*(p.dazeLeft>0?8:4));
@@ -400,8 +652,167 @@ namespace DodgeballPrototype
             Color shown=p.stunLeft>0?Color.Lerp(teamColor,Color.white,.5f):teamColor;
             suit.color=shown;foreach(var m in teamParts)m.color=shown;
             marker.localScale=new Vector3(p.catchLeft>0?1.8f:1.15f,.012f,p.catchLeft>0?1.8f:1.15f);
-            label.text=p.name+"\n"+(p.hp==2?"● ●":p.hp==1?"● ○":"OUT");label.gameObject.SetActive(!local);
+            label.text=p.name+"\n"+(p.hp==2?Dot+" "+Dot:p.hp==1?Dot+" "+UiIcons.Tag("ring"):"OUT");label.gameObject.SetActive(!local);
             if(camera)label.transform.rotation=camera.transform.rotation;
+        }
+    }
+
+    // Real character models for the menus (lobby slots, profile preview) and the shop icons: a small studio
+    // far below the arena, one camera per stand, drawn into render textures the UI shows with a RawImage.
+    public sealed class ModelStand
+    {
+        static Transform studio;static int count;
+        public readonly RenderTexture Texture;
+        readonly Camera camera;readonly PlayerAvatar avatar;readonly Transform origin;
+        readonly PlayerState state=new PlayerState{hp=2,grounded=true,name=""};
+        static readonly BallState noBall=new BallState{mode="off"};
+        static readonly BallState flyingBall=new BallState{mode="flying",power=.5f};
+        readonly Vector3 cameraHome;readonly Transform ball;readonly TrailRenderer trail;readonly BallFlightVfx ballFx;Transform ballModel;int ballShown=-1;float clock;
+        public static Transform Studio
+        {
+            get{if(!studio){studio=new GameObject("P90 Model Studio").transform;studio.position=new Vector3(0,-500,0);}return studio;}
+        }
+        public static Vector3 NextSpot(){return Studio.position+new Vector3(count++*14,0,0);}
+        public ModelStand(int width,int height,bool withBall)
+        {
+            origin=new GameObject("Model stand").transform;origin.SetParent(Studio,false);origin.position=NextSpot();
+            avatar=new PlayerAvatar(0,origin);
+            Texture=new RenderTexture(width,height,24,RenderTextureFormat.ARGB32){antiAliasing=4,name="Model stand"};
+            camera=new GameObject("Stand camera").AddComponent<Camera>();camera.transform.SetParent(origin,false);
+            cameraHome=new Vector3(0,1.08f,withBall?4.3f:3.7f);camera.transform.localPosition=cameraHome;camera.transform.localRotation=Quaternion.Euler(4,180,0);
+            camera.fieldOfView=30;camera.nearClipPlane=.1f;camera.farClipPlane=9;
+            camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(0,0,0,0);camera.targetTexture=Texture;camera.enabled=false;
+            Lamp(origin,new Vector3(1.4f,2.6f,2.4f),new Color(1,.97f,.92f),3.2f);
+            Lamp(origin,new Vector3(-1.8f,2.2f,-1.6f),new Color(.55f,.8f,1),2.4f);
+            if(withBall)
+            {
+                ball=new GameObject("Preview ball").transform;ball.SetParent(origin,false);
+                // The same trail the game draws behind a thrown ball.
+                trail=ball.gameObject.AddComponent<TrailRenderer>();
+                ballFx=ball.gameObject.AddComponent<BallFlightVfx>();ballFx.Initialize(trail);
+                // The model has its own seams; the drawn ones belong to the plain sphere (as in the game).
+                for(int i=ball.childCount-1;i>=0;i--)if(ball.GetChild(i).name.StartsWith("Ball seam"))Object.Destroy(ball.GetChild(i).gameObject);
+                ball.gameObject.SetActive(false);
+            }
+            origin.gameObject.SetActive(false);
+        }
+        static void Lamp(Transform parent,Vector3 position,Color color,float intensity)
+        {
+            var l=new GameObject("Studio lamp").AddComponent<Light>();l.transform.SetParent(parent,false);l.transform.localPosition=position;
+            l.type=LightType.Point;l.range=7;l.color=color;l.intensity=intensity;l.shadows=LightShadows.None;
+        }
+        public bool Visible{set{if(origin.gameObject.activeSelf!=value)origin.gameObject.SetActive(value);camera.enabled=value;}}
+        // What the stand shows: the character alone, the character with a ball flying past (trail), or the ball alone.
+        public enum Show{Character,Trail,Ball}
+        // Pose the stand: team colour, bought colour and hat, facing yaw (0 = towards the camera).
+        public void Present(int team,int color,int hat,float yaw,float dt){Present(team,color,hat,0,0,Show.Character,yaw,dt);}
+        public void Present(int team,int color,int hat,int trailIndex,int skin,Show show,float yaw,float dt)
+        {
+            clock+=dt;
+            state.team=team;state.color=color;state.hat=hat;
+            // The trail needs room: the camera steps back while the ball circles.
+            camera.transform.localPosition=Vector3.Lerp(camera.transform.localPosition,show==Show.Trail?new Vector3(0,1.02f,5.6f):cameraHome,1-Mathf.Exp(-10*dt));
+            avatar.Root.SetActive(show!=Show.Ball);
+            if(show!=Show.Ball)avatar.Update(state,noBall,origin.position,camera,dt,true,yaw);
+            if(!ball)return;
+            bool on=show!=Show.Character;
+            if(ball.gameObject.activeSelf!=on){ball.gameObject.SetActive(on);ballFx.ResetPresentation();}
+            if(!on)return;
+            if(skin!=ballShown)
+            {
+                ballShown=skin;if(ballModel)Object.Destroy(ballModel.gameObject);
+                ballModel=Cosmetics.BuildBall(skin,ball,out _);
+                if(!ballModel)ballModel=ArenaView.Shape("Ball",PrimitiveType.Sphere,ball,Vector3.zero,Vector3.one*2,ArenaView.Surface(new Color(1,.65f,.12f)),false).transform;
+                foreach(var r in ballModel.GetComponentsInChildren<Renderer>())r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            if(show==Show.Ball)
+            {
+                // The ball on its own, large; dragging turns it.
+                ballFx.Present(noBall,null);trail.Clear();
+                ball.localScale=Vector3.one;ball.localPosition=new Vector3(0,1.05f,0);ballModel.localScale=Vector3.one*.62f;
+                ball.localRotation=Quaternion.Euler(18,yaw+clock*12,0);return;
+            }
+            // Trail: the ball (game size) circles the character smoothly, drawing the game's own flight trail.
+            // As in the game: the ball node is the ball's diameter (a little smaller here), the radius-1 model half of it.
+            ball.localScale=Vector3.one*.5f;ballModel.localScale=Vector3.one*.5f;ballModel.localPosition=Vector3.zero;
+            float a=clock*4.2f;
+            ball.localRotation=Quaternion.identity;
+            ball.localPosition=new Vector3(Mathf.Sin(a)*.85f,1.0f+Mathf.Sin(a)*.22f,Mathf.Cos(a)*.9f);
+            ballModel.Rotate(new Vector3(150,90,60)*dt,Space.Self);
+            ballFx.Present(flyingBall,null,0,Cosmetics.Trail(trailIndex,out Color tc)?tc:(Color?)null);
+        }
+    }
+
+    // Shop icons drawn from the real models: each hat on its own, each ball trail as a ball with its streak.
+    // Rendered once into a small texture (the camera is on for two frames, then off).
+    public static class ModelIcons
+    {
+        static readonly System.Collections.Generic.Dictionary<string,RenderTexture> cache=new System.Collections.Generic.Dictionary<string,RenderTexture>();
+        static readonly System.Collections.Generic.List<(Camera camera,int frames,GameObject rig)> pending=new System.Collections.Generic.List<(Camera,int,GameObject)>();
+        public static Texture Hat(int index){return index<=0?null:Get("hat"+index,rig=>{var h=Cosmetics.BuildHat(index,rig);if(h)h.localRotation=Quaternion.Euler(0,-28,0);},Vector3.zero,new Vector3(18,180,0),26);}
+        public static Texture Ball(int index)
+        {
+            return Get("ball"+index,rig=>{var m=Cosmetics.BuildBall(index,rig,out _);if(m){m.localScale=Vector3.one*.3f;m.localRotation=Quaternion.Euler(20,-30,0);}},Vector3.zero,new Vector3(10,180,0),26);
+        }
+        public static Texture Trail(int index)
+        {
+            return Get("trail"+index,rig=>
+            {
+                Color c=index<=0?new Color(1,.55f,.1f):Cosmetics.Trails[index].swatch;
+                ArenaView.Shape("Ball",PrimitiveType.Sphere,rig,new Vector3(.34f,0,0),Vector3.one*.26f,ArenaView.Surface(new Color(1,.65f,.12f),.5f),false);
+                var line=new GameObject("Streak").AddComponent<LineRenderer>();line.transform.SetParent(rig,false);line.useWorldSpace=false;
+                var source=Resources.Load<Material>("P90Trail");line.sharedMaterial=source?new Material(source):ArenaView.Surface(Color.white,1);
+                line.positionCount=12;for(int i=0;i<12;i++){float t=i/11f;line.SetPosition(i,new Vector3(.3f-t*.8f,Mathf.Sin(t*2.6f)*.1f,0));}
+                line.widthCurve=new AnimationCurve(new Keyframe(0,.22f),new Keyframe(1,0));
+                var g=new Gradient();
+                if(index==5)g.SetKeys(new[]{new GradientColorKey(Color.HSVToRGB(0,.75f,1),0),new GradientColorKey(Color.HSVToRGB(.33f,.75f,1),.4f),new GradientColorKey(Color.HSVToRGB(.66f,.75f,1),.8f)},
+                    new[]{new GradientAlphaKey(1,0),new GradientAlphaKey(0,1)});
+                else g.SetKeys(new[]{new GradientColorKey(c,0),new GradientColorKey(c,1)},new[]{new GradientAlphaKey(1,0),new GradientAlphaKey(0,1)});
+                line.colorGradient=g;
+            },new Vector3(-.05f,0,1.3f),new Vector3(0,180,0),40);
+        }
+        static Texture Get(string key,System.Action<Transform> build,Vector3 cameraPosition,Vector3 cameraAngles,float fov)
+        {
+            if(cache.TryGetValue(key,out var texture)&&texture)return texture;
+            var rig=new GameObject("Icon "+key).transform;rig.SetParent(ModelStand.Studio,false);rig.position=ModelStand.NextSpot();
+            build(rig);
+            texture=new RenderTexture(160,160,24,RenderTextureFormat.ARGB32){antiAliasing=4,name="Icon "+key};
+            var camera=new GameObject("Icon camera").AddComponent<Camera>();camera.transform.SetParent(rig,false);
+            camera.transform.localPosition=cameraPosition;camera.transform.localRotation=Quaternion.Euler(cameraAngles);
+            // Framing: a zero camera position means "fit the model": look at its bounds from the front, tilted down.
+            if(cameraPosition==Vector3.zero)
+            {
+                Bounds b=new Bounds(rig.position,Vector3.zero);bool any=false;
+                // Renderer.bounds is only updated next frame, so measure the meshes through their transforms.
+                foreach(var f in rig.GetComponentsInChildren<MeshFilter>())
+                {
+                    if(!f.sharedMesh)continue;Bounds m=f.sharedMesh.bounds;
+                    for(int c=0;c<8;c++)
+                    {
+                        Vector3 corner=f.transform.TransformPoint(m.center+Vector3.Scale(m.extents,new Vector3(c%2==0?-1:1,c/2%2==0?-1:1,c<4?-1:1)));
+                        if(!any){b=new Bounds(corner,Vector3.zero);any=true;}else b.Encapsulate(corner);
+                    }
+                }
+                float distance=b.extents.magnitude/Mathf.Sin(fov*.5f*Mathf.Deg2Rad)*.68f;
+                Vector3 from=Quaternion.Euler(-cameraAngles.x,0,0)*Vector3.forward;
+                camera.transform.position=b.center+from*distance;camera.transform.rotation=Quaternion.LookRotation(-from);camera.farClipPlane=distance*3;
+            }
+            camera.fieldOfView=fov;camera.nearClipPlane=.05f;camera.farClipPlane=5;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(0,0,0,0);
+            camera.targetTexture=texture;
+            var lamp=new GameObject("Icon lamp").AddComponent<Light>();lamp.transform.SetParent(rig,false);lamp.transform.localPosition=new Vector3(.8f,1.2f,1.4f);
+            lamp.type=LightType.Point;lamp.range=5;lamp.intensity=3;
+            cache[key]=texture;pending.Add((camera,0,rig.gameObject));return texture;
+        }
+        // Called every frame by the HUD: turns icon cameras off once they have drawn.
+        public static void Tick()
+        {
+            for(int i=pending.Count-1;i>=0;i--)
+            {
+                var p=pending[i];
+                if(!p.camera){pending.RemoveAt(i);continue;}
+                if(p.frames>=2){p.camera.enabled=false;p.rig.SetActive(false);pending.RemoveAt(i);}
+                else pending[i]=(p.camera,p.frames+1,p.rig);
+            }
         }
     }
 }

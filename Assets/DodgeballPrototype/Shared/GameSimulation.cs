@@ -53,9 +53,9 @@ namespace DodgeballPrototype
         readonly Dictionary<int, InputCommand> inputs = new Dictionary<int, InputCommand>();
         readonly Dictionary<int, float> lastInput = new Dictionary<int, float>();
         readonly Random random;
-        public GameSimulation(int seed = 0) { random = seed == 0 ? new Random() : new Random(seed); SpawnBall(State.ball); }
+        public GameSimulation(int seed = 0) { random = seed == 0 ? new Random() : new Random(seed); ArenaMap.Use(0); SpawnBall(State.ball); }
         // 2 vs 2: up to four players, two per team.
-        public const int MaxPlayers = 4, TeamSize = 2, MaxChat = 6;
+        public const int MaxPlayers = 4, TeamSize = 2, MaxChat = 6, BallSkins = 5;
         public PlayerState Player(int id) { return Array.Find(State.players, p => p.id == id); }
         public int TeamCount(int team) { int n=0; foreach(var p in State.players) if(p.team==team) n++; return n; }
         static bool Enemies(PlayerState a,PlayerState b) { return a!=null&&b!=null&&a.team!=b.team; }
@@ -125,6 +125,12 @@ namespace DodgeballPrototype
                 case "rounds": if(lobby&&host)State.roundsToWin=Math.Max(1,Math.Min(3,value));return 0;
                 case "ranked": if(lobby&&host)State.ranked=value!=0;return 0;
                 case "start": if(lobby&&host)StartMatch();return 0;
+                // Map: 0 / 1 picks a map (shown in the lobby right away), -1 = a random map at every start.
+                case "map":
+                    if(!lobby||!host||value<-1||value>=ArenaMap.Layouts.Length)return 0;
+                    State.mapChoice=value;if(value>=0)UseMap(value);return 0;
+                // Ball model the room plays with (the host picks one of the skins they own).
+                case "skin": if(lobby&&host&&value>=0&&value<BallSkins)State.ballSkin=value;return 0;
             }
             return 0;
         }
@@ -144,7 +150,16 @@ namespace DodgeballPrototype
             if(State.phase!="waiting")return false;
             if(TeamCount(1)==0||TeamCount(2)==0){Say("BOTH TEAMS NEED A PLAYER");return false;}
             foreach(var p in State.players)if(p.id!=State.hostId&&!p.ready){Say("WAITING FOR EVERYONE TO BE READY");return false;}
+            UseMap(State.mapChoice<0?random.Next(ArenaMap.Layouts.Length):State.mapChoice);
             ResetMatch();return true;
+        }
+        // Switch the collision map; the loose ball is re-spawned so it never sits inside the other map's walls.
+        void UseMap(int map)
+        {
+            map=ArenaMap.Clamp(map);if(map==State.map&&ArenaMap.Current==map)return;
+            State.map=map;ArenaMap.Use(map);
+            SpawnBall(State.ball);
+            foreach(var p in State.players){p.position=ArenaMap.Spawn(p.team,0,1);p.verticalSpeed=0;p.grounded=true;}
         }
         public static string CleanChat(string text)
         {

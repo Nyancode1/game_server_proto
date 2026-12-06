@@ -61,7 +61,24 @@ namespace DodgeballPrototype
         sealed class BallView
         {
             public readonly Transform Visual;public readonly TrailRenderer Trail;public readonly Light Light;
-            public readonly BallFlightVfx Fx;public readonly Material Material;
+            public readonly BallFlightVfx Fx;public Material Material;
+            // Ball model (the room's skin). Its Main material is tinted while the ball is pulled, hot or about to burst.
+            public Color BaseColor=new Color(1,.67f,.13f),BaseEmission=Color.black;int skin=-1;Transform model;
+            public void Skin(int index)
+            {
+                if(index==skin)return;skin=index;
+                if(model)UnityEngine.Object.Destroy(model.gameObject);
+                var built=Cosmetics.BuildBall(index,Visual,out var main);
+                if(!built||!main){model=null;return;}
+                model=built;model.localPosition=Vector3.zero;model.localRotation=Quaternion.identity;model.localScale=Vector3.one*.5f;
+                var sphere=Visual.GetComponent<MeshRenderer>();if(sphere)sphere.enabled=false;
+                var filter=Visual.GetComponent<MeshFilter>();if(filter)filter.sharedMesh=null;
+                // The model has its own seams; the drawn ones are for the plain sphere.
+                for(int i=Visual.childCount-1;i>=0;i--)if(Visual.GetChild(i).name.StartsWith("Ball seam"))UnityEngine.Object.Destroy(Visual.GetChild(i).gameObject);
+                foreach(var r in model.GetComponentsInChildren<MeshRenderer>())r.enabled=Visual.gameObject.activeInHierarchy&&Light.enabled;
+                Material=main;BaseColor=main.color;BaseEmission=main.IsKeywordEnabled("_EMISSION")?main.GetColor("_EmissionColor"):Color.black;
+                if(BaseEmission==Color.black)Material.EnableKeyword("_EMISSION");
+            }
             public BallView(Transform parent,string name)
             {
                 Material=ArenaView.Surface(new Color(1,.65f,.12f),.5f);
@@ -72,7 +89,7 @@ namespace DodgeballPrototype
                 Light=Visual.gameObject.AddComponent<Light>();Light.range=3;Light.intensity=1.7f;Light.color=new Color(1,.55f,.1f);
             }
         }
-        Transform entities;BallView[] balls;GravityFieldVfx fieldFx;
+        Transform entities;BallView[] balls;GravityFieldVfx fieldFx;GameObject arena;
         float yaw,pitch=12,sendTime,lastSnapshot,visualShake,connectStarted;
         InputCommand pending=new InputCommand();int sequence,lastRound,oldHp=2;
         bool wasPlaying,smoke,smokeSawTwo;float smokeStart,smokeDuration=14;string smokeCapture;bool captured;
@@ -87,12 +104,12 @@ namespace DodgeballPrototype
             // Always rebuild from ArenaMap so the drawn court matches the server's collision data,
             // even if the saved scene still contains an older layout.
             var savedArena=GameObject.Find("P90 Arena");if(savedArena){savedArena.SetActive(false);Destroy(savedArena);}
-            ArenaView.Build();
+            arena=ArenaView.Build();
             fieldFx=new GameObject("Gravity field effect").AddComponent<GravityFieldVfx>();
             ViewCamera=Camera.main;
             if(!ViewCamera){var cam=new GameObject("Main Camera");cam.tag="MainCamera";ViewCamera=cam.AddComponent<Camera>();cam.AddComponent<AudioListener>();}
             ViewCamera.fieldOfView=70;ViewCamera.nearClipPlane=.1f;ViewCamera.farClipPlane=180;
-            ViewCamera.clearFlags=CameraClearFlags.SolidColor;ViewCamera.backgroundColor=new Color(.055f,.085f,.12f);
+            ViewCamera.clearFlags=CameraClearFlags.SolidColor;ViewCamera.backgroundColor=ArenaView.Sky;
             entities=new GameObject("Network visuals").transform;
             balls=new[]{new BallView(entities,"Dodgeball"),new BallView(entities,"Dodgeball 2")};
             PlayerName=PlayerPrefs.GetString("P90.Name","PLAYER");Address=PlayerPrefs.GetString("P90.Address","127.0.0.1");
@@ -290,6 +307,13 @@ namespace DodgeballPrototype
                     InternetAddress="LAN ONLY";Debug.LogWarning("Router did not open the port: "+hostLine.Substring(17).Trim());
                     RoomCode=RoomCodes.Encode(RoomCodes.LanAddress(),Port);CodeLanOnly=true;
                 }
+            }
+            // The room's map (picked by the host in the lobby) decides both the collision data and the drawn arena.
+            if(World!=null&&World.map!=ArenaView.BuiltMap)
+            {
+                ArenaMap.Use(World.map);
+                if(arena){arena.SetActive(false);Destroy(arena);}
+                arena=ArenaView.Build();ViewCamera.backgroundColor=ArenaView.Sky;
             }
             StateAge=World!=null?Time.unscaledTime-lastSnapshot:0;
             if(Connected&&World!=null)
@@ -521,6 +545,7 @@ namespace DodgeballPrototype
             lastShockSeen=World.shockId;
             for(int i=0;i<balls.Length;i++)
             {
+                balls[i].Skin(World.ballSkin);
                 BallState b=i==0?World.ball:World.ball2;
                 if(b==null||b.mode=="off"){balls[i].Fx.SetVisible(false);balls[i].Trail.Clear();continue;}
                 PresentBall(balls[i],b,dt);
@@ -552,10 +577,13 @@ namespace DodgeballPrototype
             var thrower=b.mode=="flying"?Array.Find(World.players,p=>p.id==b.thrower):null;
             if(thrower!=null&&Cosmetics.Trail(thrower.trail,out Color trailColor))tint=trailColor;
             view.Fx.Present(b,grip,heat,tint);
+            // The skin keeps its own colours unless the ball is pulled, about to burst or hot from a rally.
+            bool plain=b.mode!="pulled"&&!b.bomb&&heat<=0;
             Color color=b.mode=="pulled"?new Color(.62f,.4f,1f):b.bomb?Color.Lerp(ArenaView.Coral,Color.white,(Mathf.Sin(Time.time*12)+1)*.25f):
                 heat>0?Color.Lerp(BallFlightVfx.HeatColor(heat),Color.white,(Mathf.Sin(Time.time*(6+4*heat))+1)*.12f):
                 b.mode=="flying"?tint??ArenaView.Coral:new Color(1,.67f,.13f);
-            view.Material.color=color;view.Material.SetColor("_EmissionColor",color*(.6f+.7f*heat));view.Light.color=color;
+            view.Material.color=plain?view.BaseColor:color;
+            view.Material.SetColor("_EmissionColor",plain?(view.BaseEmission+(b.mode=="flying"?color*.35f:Color.black)):color*(.6f+.7f*heat));view.Light.color=color;
             view.Light.intensity=1.7f+1.1f*heat;view.Light.range=3+1.2f*heat;
             // Keep the effect driver alive after hiding the ball so its explosion can finish.
             view.Fx.SetVisible(b.mode!="respawning");
