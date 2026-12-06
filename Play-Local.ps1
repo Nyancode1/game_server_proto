@@ -1,8 +1,12 @@
 param([int]$Port = 7777)
 $ErrorActionPreference = 'Stop'
 $taskRoot = $PSScriptRoot
-$taskClient = Join-Path $taskRoot 'Builds\Dodgeball\Dodgeball.exe'
-$taskServer = Join-Path $taskRoot 'Builds\Dodgeball\Server\Dodgeball.Server.exe'
+# Newest versioned build (Builds\Dodgeball_x.y.z), else the old Builds\Dodgeball.
+$taskBuild = Get-ChildItem -LiteralPath (Join-Path $taskRoot 'Builds') -Directory -Filter 'Dodgeball_*' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match '^Dodgeball_\d+\.\d+\.\d+$' } | Sort-Object { [version]($_.Name.Substring(10)) } | Select-Object -Last 1
+$taskDir = if ($taskBuild) { $taskBuild.FullName } else { Join-Path $taskRoot 'Builds\Dodgeball' }
+$taskClient = Join-Path $taskDir 'Dodgeball.exe'
+$taskServer = Join-Path $taskDir 'Server\Dodgeball.Server.exe'
 if (-not (Test-Path -LiteralPath $taskClient)) { throw 'Build the Unity client first: P90 > Build Windows Client.' }
 if (-not (Test-Path -LiteralPath $taskServer)) { throw 'Build the C# server and rebuild the Unity client. See README.txt.' }
 $taskLogs = Join-Path $taskRoot 'Temp\P90'
