@@ -8,7 +8,7 @@ internal sealed class LanAdvertiser : IDisposable
     readonly UdpClient socket;
     readonly string id=Guid.NewGuid().ToString("N"),name;
     readonly int gamePort;
-    internal volatile int Players;
+    internal volatile int Players,Capacity=GameSimulation.MaxPlayers;
     internal LanAdvertiser(string roomName,int tcpPort,int discoveryPort=LanDiscovery.Port)
     {
         name=GameSimulation.CleanName(roomName)+" ROOM";gamePort=tcpPort;
@@ -29,7 +29,7 @@ internal sealed class LanAdvertiser : IDisposable
                 if(!query.StartsWith(LanDiscovery.Query,StringComparison.Ordinal))continue;
                 string nonce=query.Substring(LanDiscovery.Query.Length);
                 if(!Guid.TryParseExact(nonce,"N",out _))continue;
-                byte[] answer=LanDiscovery.Advertisement(nonce,id,name,gamePort,Players);
+                byte[] answer=LanDiscovery.Advertisement(nonce,id,name,gamePort,Players,Capacity);
                 await socket.SendAsync(answer,answer.Length,packet.RemoteEndPoint);
             }
             catch(OperationCanceledException){return;}catch(ObjectDisposedException){return;}

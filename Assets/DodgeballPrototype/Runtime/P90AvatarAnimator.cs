@@ -123,6 +123,20 @@ namespace DodgeballPrototype
                 chest.rotation=Quaternion.AngleAxis(Mathf.Sin(t-.8f)*9*daze,transform.forward)*chest.rotation;
             }
         }
-        void LateUpdate(){ApplyAimPose();}
+        // Punch: the torso twists the punching shoulder forward and lunges, so the hit reads from far away.
+        // Catch: the chest pulls back a little as the hands come up.
+        void ApplyActionPose()
+        {
+            if(IsRolling||!spine||!chest)return;
+            float punch=punchElapsed<GameSimulation.PunchSeconds?Mathf.Sin(punchElapsed/GameSimulation.PunchSeconds*Mathf.PI):0;
+            if(punch>.001f)
+            {
+                spine.rotation=Quaternion.AngleAxis(-26*punch,Vector3.up)*Quaternion.AngleAxis(16*punch,transform.right)*spine.rotation;
+                chest.rotation=Quaternion.AngleAxis(-20*punch,Vector3.up)*chest.rotation;
+            }
+            float c=catchElapsed<CatchMotionSeconds?Mathf.Sin(catchElapsed/CatchMotionSeconds*Mathf.PI):0;
+            if(c>.001f)chest.rotation=Quaternion.AngleAxis(-10*c,transform.right)*chest.rotation;
+        }
+        void LateUpdate(){ApplyAimPose();ApplyActionPose();}
     }
 }

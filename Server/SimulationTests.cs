@@ -50,7 +50,7 @@ internal static class SimulationTests
             Check(g.State.phase=="roundOver"&&g.Player(2).wins==1&&g.State.ball.mode=="respawning"&&!a.charging&&a.fakeLeft==0,"Lethal timeout clears the held pose and still awards the round");
             for(int i=0;i<182;i++)g.Step();
             Check(g.State.phase=="countdown"&&g.State.ball.mode=="ground"&&g.State.ball.owner==0,"Next round starts with a fresh ball after a lethal explosion");
-            g=Ready();g.Submit(1,new InputCommand{sequence=1,catchBall=true});for(int i=0;i<20;i++)g.Step();
+            g=Ready();g.Submit(1,new InputCommand{sequence=1,catchBall=true});for(int i=0;i<30;i++)g.Step();
             Check(g.Player(1).stunLeft>0&&g.Player(1).stunLeft<=.35f,"Missed catch has at most 0.35 seconds of recovery");
             for(int i=0;i<24;i++)g.Step();
             Check(g.Player(1).stunLeft==0&&g.Player(1).catchCooldown<.2f,"Missed catch quickly returns movement and catch readiness");
@@ -118,6 +118,9 @@ internal static class SimulationTests
             CheckShockwave();
             CheckTeams();
             CheckMaps();
+            CheckUnevenTeams();
+            CheckRoomCapacity();
+            CheckWallGrab();
             Console.WriteLine("PASS: "+passed+" simulation checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
@@ -184,7 +187,7 @@ internal static class SimulationTests
     }
     static void CheckDirectionalCatch()
     {
-        foreach(var sample in new[]{(180f,0f,true),(130f,0f,true),(120f,0f,true),(110f,0f,false),(90f,0f,false),(0f,0f,false),(180f,60f,true),(180f,70f,false)})
+        foreach(var sample in new[]{(180f,0f,true),(130f,0f,true),(120f,0f,true),(110f,0f,true),(100f,0f,false),(90f,0f,false),(0f,0f,false),(180f,65f,true),(100f,40f,false)})
         {
             var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(11,0,-4);b.position=new V3(11,0,0);
             g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-3),velocity=new V3(0,0,20)};
@@ -198,10 +201,15 @@ internal static class SimulationTests
         game.Submit(2,new InputCommand{sequence=2,yaw=0});for(int i=0;i<12;i++)game.Step();
         Check(game.Player(2).hp==1,"Turning away after E invalidates the catch at contact");
         game=Ready();game.Player(1).position=new V3(11,0,-4);game.Player(2).position=new V3(11,0,0);
-        game.Submit(2,new InputCommand{sequence=1,yaw=180,catchBall=true});game.Step();
+        game.Submit(2,new InputCommand{sequence=1,yaw=180,catchBall=true});for(int i=0;i<12;i++)game.Step();
         game.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-3),velocity=new V3(0,0,20)};
         for(int i=0;i<12;i++)game.Step();
-        Check(game.Player(2).hp==1,"E pressed before an incoming ball is present does not arm a contact shield");
+        Check(game.Player(2).hp==1,"E pressed 0.2 s before an incoming ball is present does not arm a contact shield");
+        game=Ready();game.Player(1).position=new V3(11,0,-4);game.Player(2).position=new V3(11,0,0);
+        game.Submit(2,new InputCommand{sequence=1,yaw=180,catchBall=true});for(int i=0;i<4;i++)game.Step();
+        game.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-3),velocity=new V3(0,0,20)};
+        for(int i=0;i<12;i++)game.Step();
+        Check(game.State.ball.owner==2&&game.Player(2).hp==2,"E pressed a hair before the throw still catches");
     }
     static void CheckRollingCatch()
     {
@@ -341,6 +349,13 @@ internal static class SimulationTests
         g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds};
         g.Submit(1,new InputCommand{sequence=1,yaw=0,punch=true});g.Step();
         Check(g.State.ball.owner==2,"Punch out of range misses");
+        // A rival without the ball: no damage, dazed like a hit, shoved hard away from the puncher.
+        g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,-8);b.position=new V3(11,0,-6.5f);
+        g.State.ball=new BallState{mode="ground",position=new V3(-15,.4f,15)};int hp=b.hp;
+        g.Submit(1,new InputCommand{sequence=1,yaw=0,punch=true});g.Step();
+        Check(a.punchHitCount==1&&b.hp==hp&&b.dazeLeft>0&&b.knockLeft>0&&b.stunLeft>0,"Punch on a rival without the ball dazes and knocks back without damage");
+        for(int i=0;i<30;i++)g.Step();
+        Check(b.position.z-(-6.5f)>2.5f&&b.hp==hp,"Punched rival flies away from the puncher (moved "+(b.position.z+6.5f)+" m)");
     }
     static float Flat(V3 v){return (float)Math.Sqrt(v.x*v.x+v.z*v.z);}
     static void CheckPunchDirections()
@@ -728,6 +743,45 @@ internal static class SimulationTests
         g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);g.LobbyCommand(1,"skin",0,1,null);
         Check(g.State.ballSkin==4,"The ball model cannot change during a match");
     }
+    // 1 vs 1 and 2 vs 1 rooms start and play like 2 vs 2.
+    static void CheckUnevenTeams()
+    {
+        var g=new GameSimulation(21);g.AddPlayer(1,"A");g.AddPlayer(2,"B");g.AddPlayer(3,"C");
+        Check(g.TeamCount(1)==2&&g.TeamCount(2)==1,"Three players join as 2 vs 1");
+        g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(3,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);
+        Check(g.State.phase=="countdown","A 2 vs 1 room starts");
+        for(int i=0;i<200;i++)g.Step();
+        Check(g.State.phase=="playing","A 2 vs 1 room reaches play");
+        var a=g.Player(1).position;var b=g.Player(3).position;
+        Check(Math.Abs(a.x-b.x)+Math.Abs(a.z-b.z)>1,"2 vs 1 players do not share a spawn");
+        g=new GameSimulation(22);g.AddPlayer(1,"A");g.AddPlayer(2,"B");
+        g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);for(int i=0;i<200;i++)g.Step();
+        Check(g.State.phase=="playing","A 1 vs 1 room reaches play");
+        ArenaMap.Use(0);
+    }
+    static void CheckRoomCapacity()
+    {
+        var g=new GameSimulation(7);g.AddPlayer(1,"A");g.AddPlayer(2,"B");
+        g.LobbyCommand(2,"capacity",0,2,null);Check(g.State.capacity==4,"Only the host changes the room size");
+        g.LobbyCommand(1,"capacity",0,2,null);Check(g.State.capacity==2&&!g.AddPlayer(3,"C"),"A 2-player room refuses a third player");
+        g.LobbyCommand(1,"capacity",0,1,null);Check(g.State.capacity==2,"Room size never goes below 2");
+        g.LobbyCommand(1,"capacity",0,3,null);Check(g.AddPlayer(3,"C")&&!g.AddPlayer(4,"D"),"A 3-player room takes exactly three");
+        g.LobbyCommand(1,"capacity",0,2,null);Check(g.State.capacity==3,"Room size never drops below the players already in it");
+        g.LobbyCommand(1,"capacity",0,9,null);Check(g.State.capacity==4,"Room size is at most 4");
+    }
+    static void CheckWallGrab()
+    {
+        // Airborne next to the arena edge, roll on cooldown: pressing roll toward the wall grabs it.
+        var g=Ready();var p=g.Player(1);g.Player(2).position=new V3(-10,0,10);
+        p.position=new V3(ArenaMap.HalfX-.9f,2.5f,0);p.grounded=false;p.verticalSpeed=0;p.dashCooldown=1;
+        g.Submit(1,new InputCommand{sequence=1,yaw=90,moveX=1,dash=true});g.Step();
+        Check(p.clingLeft>0&&p.wallClings==1,"Roll pressed in the air near a wall grabs it even on roll cooldown (cling="+p.clingLeft+" x="+p.position.x+")");
+        g.Submit(1,new InputCommand{sequence=2,yaw=270,dash=true});g.Step();
+        Check(p.wallDashing&&p.wallCooldown>0,"Wall dash starts the wall-grab cooldown");
+        p.position=new V3(ArenaMap.HalfX-.9f,2.5f,0);p.grounded=false;p.dashLeft=0;p.wallDashing=false;
+        Check(!GameSimulation.GrabWall(p,new V3(1,0,0)),"No new wall grab right after a wall dash");
+        p.wallCooldown=0;Check(GameSimulation.GrabWall(p,new V3(1,0,0)),"Wall grab works again after the cooldown");
+    }
     static GameSimulation Ready(){var g=new GameSimulation(42);g.AddPlayer(1,"CYAN");g.AddPlayer(2,"CORAL");g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);for(int i=0;i<182;i++)g.Step();return g;}
     // The v4 map is built on these movement facts (ArtSource/MapDesign/arena-v4-measured.png).
     static void CheckDesignRules()
@@ -824,7 +878,7 @@ internal static class LanSmokeTest
         try
         {
             string nonce=Guid.NewGuid().ToString("N");
-            byte[] reply=LanDiscovery.Advertisement(nonce,Guid.NewGuid().ToString("N"),"TEAM ROOM",server.ListeningPort,1);
+            byte[] reply=LanDiscovery.Advertisement(nonce,Guid.NewGuid().ToString("N"),"TEAM ROOM",server.ListeningPort,1,4);
             if(LanDiscovery.TryRead(reply,"wrong-query",IPAddress.Loopback,out _)||
                 LanDiscovery.TryRead(new byte[600],nonce,IPAddress.Loopback,out _))throw new Exception("Malformed/stale discovery reply accepted");
             await Until(()=>browser.Rooms.Count==1);

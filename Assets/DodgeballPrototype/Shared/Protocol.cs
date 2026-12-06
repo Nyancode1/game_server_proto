@@ -52,6 +52,8 @@ namespace DodgeballPrototype
         public float punchLeft, punchCooldown, skillCooldown;
         // Wall cling: an airborne roll into a wall sticks to it; roll or jump again to launch along the look direction.
         public float clingLeft;
+        // After a wall dash the player cannot grab a wall again for a moment (no endless wall dashing in a pit).
+        public float wallCooldown;
         public V3 wallNormal;
         public int wallClings, wallDashCount, cancelCount;
         public bool wallDashing, throwCancelled;
@@ -135,6 +137,8 @@ namespace DodgeballPrototype
         public int map, mapChoice;
         // Ball model (Cosmetics.Balls index) the host picked for the room.
         public int ballSkin;
+        // Room size the host allows (2-4).
+        public int capacity = 4;
         public bool ranked = true;
         // Team round wins, and the team that won the last finished match (matchId counts finished matches).
         public int winsA, winsB, matchId, winnerTeam;
@@ -147,7 +151,7 @@ namespace DodgeballPrototype
     {
         public string type, name, error;
         public int protocol = 1, localId;
-        // type "lobby": command (ready, team, move, kick, host, shuffle, balance, balls, rounds, ranked, start, chat)
+        // type "lobby": command (ready, team, move, kick, host, shuffle, balance, balls, rounds, ranked, capacity, start, chat)
         public string command, text;
         public int target, value;
         // hello: the player's local profile (level, rank points, cosmetics).

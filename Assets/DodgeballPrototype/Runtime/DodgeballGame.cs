@@ -136,7 +136,7 @@ namespace DodgeballPrototype
             while(Time.unscaledTime-smokeStart<12)
             {
                 foreach(var room in Rooms)
-                    if(room.Name==roomName&&room.Players<GameSimulation.MaxPlayers){JoinRoom(room,PlayerName);yield break;}
+                    if(room.Name==roomName&&room.Players<room.Capacity){JoinRoom(room,PlayerName);yield break;}
                 yield return null;
             }
             Status="Room not found. Check that both PCs are on the same network.";
@@ -145,7 +145,7 @@ namespace DodgeballPrototype
         public void JoinRoom(LanRoom room,string name)
         {
             if(room==null||Busy||Connected)return;
-            if(room.Players>=GameSimulation.MaxPlayers){Status="That room is full.";Fail("error.full");return;}
+            if(room.Players>=room.Capacity){Status="That room is full.";Fail("error.full");return;}
             Join(room.Address,name,room.Port);RoomName=room.Name;
         }
         public void Join(string address,string name,int port)
@@ -171,6 +171,7 @@ namespace DodgeballPrototype
         {
             PlayerName=GameSimulation.CleanName(name);
             try{PlayerPrefs.SetString("P90.Name",PlayerName);PlayerPrefs.Save();}catch(PlayerPrefsException){}
+            SendProfile(); // In a room the new name shows to everyone at once.
         }
         void Fail(string key){ErrorKey=key;ErrorTime=Time.unscaledTime;}
         // The standard port keeps the room code short; if it is taken, JoinAfterServer retries on a free port.
@@ -393,7 +394,7 @@ namespace DodgeballPrototype
                 predictionVisualOffset=displayed-ArenaView.ToUnity(predicted.position);
             }
             predicted.stunLeft=me.stunLeft;predicted.dashLeft=me.dashLeft;predicted.dashDirection=me.dashDirection;predicted.charging=me.charging;
-            predicted.wallDashing=me.wallDashing;predicted.clingLeft=me.clingLeft;predicted.wallClings=me.wallClings;predicted.wallNormal=me.wallNormal;
+            predicted.wallDashing=me.wallDashing;predicted.clingLeft=me.clingLeft;predicted.wallClings=me.wallClings;predicted.wallNormal=me.wallNormal;predicted.wallCooldown=me.wallCooldown;
             predicted.knockLeft=me.knockLeft;predicted.knockVelocity=me.knockVelocity;predicted.dazeLeft=me.dazeLeft;
             if(me.hp<oldHp)visualShake=.45f;oldHp=me.hp;lastRound=World.round;
             bool active=World.phase!="waiting";

@@ -526,6 +526,10 @@ namespace DodgeballPrototype
         // Dazed after a hit: little stars circling above the head.
         readonly Transform stars;readonly LineRenderer[] starLines=new LineRenderer[3];float starFade;
         static Material starMaterial;
+        // Catch and punch read from across the arena: a hoop in front of the chest while the catch window is open
+        // (white when a ball is in the cone), a gold flash on a catch, a sweeping arc for a punch and a burst on a hit.
+        readonly Transform action;readonly LineRenderer catchHoop,catchFlash,punchArc,punchBurst;
+        int seenCatchOk=-1,seenPunch=-1,seenPunchHit=-1;float catchFlashAge=9,punchAge=9,punchHitAge=9;
         // Team colour goes on the model's "Team" parts (and the ring and name); the bought body colour
         // goes on its "Ivory" parts; the hat sits on the head bone. All of it is look only.
         readonly System.Collections.Generic.List<Material> teamParts=new System.Collections.Generic.List<Material>(),bodyParts=new System.Collections.Generic.List<Material>();
@@ -585,9 +589,75 @@ namespace DodgeballPrototype
                 starLines[i]=line;
             }
             stars.gameObject.SetActive(false);
+            action=new GameObject("Action fx").transform;action.SetParent(Root.transform,false);
+            catchHoop=ActionLine("Catch hoop",40,true);catchFlash=ActionLine("Catch flash",40,true);
+            punchArc=ActionLine("Punch arc",24,false);punchBurst=ActionLine("Punch burst",16,true);
             var text=new GameObject("Player label");text.layer=2;text.transform.SetParent(Root.transform,false);text.transform.localPosition=new Vector3(0,2.25f,0);
-            label=text.AddComponent<TextMeshPro>();label.font=Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+            // The menu font: it has Korean (the bundled LiberationSans does not, so Korean names were blank).
+            label=text.AddComponent<TextMeshPro>();label.font=PrototypeHud.Font;
             label.spriteAsset=UiIcons.Asset;label.fontSize=2.5f;label.alignment=TextAlignmentOptions.Center;label.rectTransform.sizeDelta=new Vector2(4,1);label.color=teamColor;
+        }
+        LineRenderer ActionLine(string name,int points,bool loop)
+        {
+            var line=new GameObject(name).AddComponent<LineRenderer>();line.transform.SetParent(action,false);
+            line.useWorldSpace=false;line.loop=loop;line.positionCount=points;line.sharedMaterial=starMaterial;
+            line.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;line.receiveShadows=false;line.enabled=false;
+            return line;
+        }
+        static void Ring(LineRenderer line,Vector3 centre,float radius)
+        {
+            int n=line.positionCount;
+            for(int k=0;k<n;k++){float a=k*Mathf.PI*2/n;line.SetPosition(k,centre+new Vector3(Mathf.Cos(a)*radius,Mathf.Sin(a)*radius,0));}
+        }
+        static void Tint(LineRenderer line,Color c,float alpha,float width){line.startColor=line.endColor=new Color(c.r,c.g,c.b,alpha);line.widthMultiplier=width;}
+        void PresentActions(PlayerState p,Vector3 pos,Camera camera,float dt,float facingYaw)
+        {
+            action.position=pos;action.rotation=Quaternion.Euler(0,facingYaw,0);
+            // First sight of a player: do not replay what happened before.
+            if(seenPunch<0){seenCatchOk=p.catchSuccessCount;seenPunch=p.punchCount;seenPunchHit=p.punchHitCount;}
+            if(p.catchSuccessCount!=seenCatchOk){seenCatchOk=p.catchSuccessCount;catchFlashAge=0;}
+            if(p.punchCount!=seenPunch){seenPunch=p.punchCount;punchAge=0;}
+            if(p.punchHitCount!=seenPunchHit){seenPunchHit=p.punchHitCount;punchHitAge=0;}
+            catchFlashAge+=dt;punchAge+=dt;punchHitAge+=dt;
+            Vector3 chest=new Vector3(0,1.15f,0);
+            // Catch window: the hoop opens out in front and fades as the window runs out.
+            float window=p.catchLeft>0&&p.hp>0?p.catchLeft/GameSimulation.CatchSeconds:0;
+            catchHoop.enabled=window>0;
+            if(window>0)
+            {
+                float open=1-window;
+                Ring(catchHoop,chest+new Vector3(0,0,.7f+.2f*open),.42f+.18f*Mathf.Sin(Mathf.Min(1,open*3)*Mathf.PI*.5f));
+                Tint(catchHoop,p.catchArmed?Color.white:teamColor,.45f+.5f*window,p.catchArmed?.11f:.07f);
+            }
+            const float FlashSeconds=.4f;
+            catchFlash.enabled=catchFlashAge<FlashSeconds;
+            if(catchFlash.enabled)
+            {
+                float t=catchFlashAge/FlashSeconds;
+                Ring(catchFlash,chest+new Vector3(0,0,.8f),.5f+1.1f*t);Tint(catchFlash,new Color(1,.86f,.3f),1-t,.16f*(1-t)+.02f);
+            }
+            // Punch: a crescent sweeping across the front, wide and bright at the start.
+            float punchT=punchAge/(GameSimulation.PunchSeconds*.8f);
+            punchArc.enabled=punchT<1;
+            if(punchArc.enabled)
+            {
+                int n=punchArc.positionCount;float reach=GameSimulation.PunchRange*(.55f+.45f*Mathf.Min(1,punchT*2.5f));
+                float from=-80*Mathf.Deg2Rad,sweep=160*Mathf.Deg2Rad*Mathf.Min(1,punchT*2.2f);
+                for(int k=0;k<n;k++){float a=from+sweep*k/(n-1);punchArc.SetPosition(k,chest+new Vector3(Mathf.Sin(a)*reach,.08f*Mathf.Sin(k*Mathf.PI/(n-1)),Mathf.Cos(a)*reach));}
+                punchArc.widthCurve=new AnimationCurve(new Keyframe(0,.1f),new Keyframe(1,1));
+                Tint(punchArc,Color.Lerp(Color.white,teamColor,punchT),1-punchT*punchT,.22f);
+            }
+            // A landed punch: a big gold burst where the fist met the rival.
+            const float BurstSeconds=.35f;
+            punchBurst.enabled=punchHitAge<BurstSeconds;
+            if(punchBurst.enabled)
+            {
+                float t=punchHitAge/BurstSeconds;int n=punchBurst.positionCount;float size=.35f+.6f*Mathf.Sqrt(t);
+                var tr=punchBurst.transform;tr.localPosition=chest+new Vector3(0,.05f,1.5f);
+                if(camera)tr.rotation=camera.transform.rotation*Quaternion.Euler(0,0,t*60);
+                for(int k=0;k<n;k++){float a=k*Mathf.PI*2/n,r=k%2==0?size:size*.38f;punchBurst.SetPosition(k,new Vector3(Mathf.Cos(a)*r,Mathf.Sin(a)*r,0));}
+                Tint(punchBurst,Color.Lerp(Color.white,new Color(1,.8f,.2f),t),1-t,.09f);
+            }
         }
         void Dress(PlayerState p)
         {
@@ -649,6 +719,7 @@ namespace DodgeballPrototype
                     starLines[i].startColor=starLines[i].endColor=new Color(c.r,c.g,c.b,starFade);
                 }
             }
+            PresentActions(p,pos,camera,dt,facingYaw);
             Color shown=p.stunLeft>0?Color.Lerp(teamColor,Color.white,.5f):teamColor;
             suit.color=shown;foreach(var m in teamParts)m.color=shown;
             marker.localScale=new Vector3(p.catchLeft>0?1.8f:1.15f,.012f,p.catchLeft>0?1.8f:1.15f);

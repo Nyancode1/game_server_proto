@@ -91,7 +91,7 @@ internal sealed class DodgeballServer
                     try{action();}
                     catch(Exception e){Console.Error.WriteLine("Event failed (server keeps running): "+e);}
                 }
-                if(discovery!=null)discovery.Players=peers.Count;
+                if(discovery!=null){discovery.Players=peers.Count;discovery.Capacity=game.Capacity;}
                 // 2) Fixed-step simulation: always 1/60 s per tick, however late the loop woke up.
                 double now=clock.Elapsed.TotalSeconds;int steps=0;
                 while(now>=next&&steps++<6)
@@ -143,8 +143,8 @@ internal sealed class DodgeballServer
                     client.NoDelay=true;
                     events.Enqueue(()=>
                     {
-                        // Up to four players, and only while the room is in its lobby (not mid-match).
-                        if(peers.Count>=GameSimulation.MaxPlayers){_=Reject(client,"Room is full (4/4).");return;}
+                        // Up to the room size the host set (2-4), and only while the room is in its lobby (not mid-match).
+                        if(peers.Count>=game.Capacity){_=Reject(client,"Room is full ("+peers.Count+"/"+game.Capacity+").");return;}
                         if(game.State.phase!="waiting"){_=Reject(client,"Match in progress. Try again after this match.");return;}
                         int id=1;while(peers.ContainsKey(id))id++;
                         var peer=new Peer(id,client){LastSeen=clock.Elapsed.TotalSeconds};peers[id]=peer;

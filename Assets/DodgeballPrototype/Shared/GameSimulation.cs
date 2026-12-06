@@ -7,21 +7,25 @@ namespace DodgeballPrototype
     public sealed class GameSimulation
     {
         public const float TickSeconds = 1f / 60f, HoldSeconds = 5f;
-        // Punch: left click without the ball knocks the ball out of the holder's hands.
-        public const float PunchRange = 2.3f, PunchCosine = .5f, PunchSeconds = .3f, PunchCooldownSeconds = .9f, PunchStunSeconds = .45f;
+        // Punch: left click without the ball. Hits the nearest rival in reach: no damage, but a daze and a big shove
+        // (PunchPush, PunchLift) away from the puncher, and a held ball is knocked loose.
+        public const float PunchPush = 16f, PunchLift = 4f;
+        public const float PunchRange = 2.6f, PunchCosine = .42f, PunchSeconds = .3f, PunchCooldownSeconds = .9f, PunchStunSeconds = .45f;
         // Horizontal speed range of the ball knocked loose by a punch (random direction).
         public const float PunchPopMin = 2.5f, PunchPopMax = 4.5f;
         // Gravity field (Q): steals a ball held by a rival inside the radius, or pulls a loose ball, toward the spot the
         // caster stood on when casting. It drops there as a loose ball: stay put to grab it, or race the rival for it.
-        public const float FieldRadius = 7f, FieldCooldownSeconds = 10f, PullSpeed = 24f;
+        public const float FieldRadius = 10f, FieldCooldownSeconds = 10f, PullSpeed = 24f;
         // Coyote time: the field is a punish for a rival who holds the ball too long close by. If they let go a
         // moment before Q lands (network delay, same instant), a ball thrown this recently still counts as held.
         public const float FieldCoyoteSeconds = .1f;
         // Getting hit dazes briefly: you can still move, but slower, and you cannot roll.
         public const float DazeSeconds = .7f, DazeSpeed = .5f;
         public const float DodgeSeconds = .4f, DodgeSpeed = 16f, DodgeCooldownSeconds = 1.3f, BallRespawnSeconds = 2f;
-        // Catch cone: 65 degrees either side of the camera aim (was 45).
-        public const float CatchSeconds = .28f, CatchCosine = .4226183f;
+        // Catch cone: 75 degrees either side of the camera aim (was 65). The window lasts CatchSeconds; a ball that
+        // appears within CatchArmGraceSeconds of the press still arms it (pressing a hair before the throw is fine),
+        // and an armed catcher reaches CatchReach further out than their body.
+        public const float CatchSeconds = .4f, CatchCosine = .2588190f, CatchArmGraceSeconds = .15f, CatchReach = .35f;
         // A roll that STARTS when a locked ball is this close to impact (in seconds) breaks the lock.
         // Rolling earlier does not help: the ball keeps tracking. So dodging is about timing, not mashing.
         public const float DodgeWindowSeconds = .3f;
@@ -34,7 +38,9 @@ namespace DodgeballPrototype
         public const float AimRateStart = 10, AimRateEnd = 35, LaunchPull = .5f, LaunchPullPower = .45f, LiftPerMetre = .07f, LiftMax = 1.6f;
         // Wall cling: a roll that is in the air when it hits a wall grabs the wall for up to WallClingSeconds.
         // Roll or jump again to launch off it along the camera direction (no roll cooldown). Two grabs per jump.
-        public const float WallClingSeconds = .8f, WallDashSpeed = 19f;
+        // Pressing roll in the air next to a wall (within WallGrabReach, toward the move or look direction) grabs it
+        // directly, even while the roll is on cooldown. After a wall dash, no grab for WallClingCooldownSeconds.
+        public const float WallClingSeconds = .8f, WallDashSpeed = 19f, WallGrabReach = .9f, WallClingCooldownSeconds = .6f;
         public const int MaxWallClings = 2;
         // Rally heat: levels at these rally counts. Each level adds speed and curve to the throw.
         public static readonly int[] HeatSteps = {3, 5, 7};
@@ -56,13 +62,15 @@ namespace DodgeballPrototype
         public GameSimulation(int seed = 0) { random = seed == 0 ? new Random() : new Random(seed); ArenaMap.Use(0); SpawnBall(State.ball); }
         // 2 vs 2: up to four players, two per team.
         public const int MaxPlayers = 4, TeamSize = 2, MaxChat = 6, BallSkins = 5;
+        // Room size the host picked (2-4 players).
+        public int Capacity { get { return Math.Max(2,Math.Min(MaxPlayers,State.capacity)); } }
         public PlayerState Player(int id) { return Array.Find(State.players, p => p.id == id); }
         public int TeamCount(int team) { int n=0; foreach(var p in State.players) if(p.team==team) n++; return n; }
         static bool Enemies(PlayerState a,PlayerState b) { return a!=null&&b!=null&&a.team!=b.team; }
         // Joining is only possible in the room lobby, never in the middle of a match.
         public bool AddPlayer(int id, string name)
         {
-            if(Player(id)!=null || State.players.Length>=MaxPlayers || State.phase!="waiting") return false;
+            if(Player(id)!=null || State.players.Length>=Capacity || State.phase!="waiting") return false;
             int team=TeamCount(1)<=TeamCount(2)?1:2;
             var list=new List<PlayerState>(State.players);
             list.Add(new PlayerState {id=id,team=team,name=CleanName(name),position=ArenaMap.Spawn(team,TeamCount(team),TeamSize),yaw=team==1?0:180});
@@ -122,6 +130,8 @@ namespace DodgeballPrototype
                 case "shuffle": if(lobby&&host)Shuffle(false);return 0;
                 case "balance": if(lobby&&host)Shuffle(true);return 0;
                 case "balls": if(lobby&&host)State.ballCount=value>=2?2:1;return 0;
+                // Room size: never below the players already in the room.
+                case "capacity": if(lobby&&host)State.capacity=Math.Max(Math.Max(2,State.players.Length),Math.Min(MaxPlayers,value));return 0;
                 case "rounds": if(lobby&&host)State.roundsToWin=Math.Max(1,Math.Min(3,value));return 0;
                 case "ranked": if(lobby&&host)State.ranked=value!=0;return 0;
                 case "start": if(lobby&&host)StartMatch();return 0;
@@ -221,6 +231,7 @@ namespace DodgeballPrototype
         // One tick of walking/rolling, jumping and wall grabbing. Shared with client prediction.
         public static void Locomote(PlayerState p,V3 walk,float dt,bool jump)
         {
+            p.wallCooldown=Math.Max(0,p.wallCooldown-dt);
             if(p.knockLeft>0)
             {
                 // Knockback replaces walking and rolling until it fades out.
@@ -248,7 +259,7 @@ namespace DodgeballPrototype
             V3 push=ArenaMap.Move(p,displacement,dt,jump);
             if(p.grounded){p.wallClings=0;return;}
             float pushed=push.Length;
-            if(rolling&&airborne&&pushed>.001f&&p.wallClings<MaxWallClings&&V3.Dot(p.dashDirection,push/pushed)<-.3f)
+            if(rolling&&airborne&&pushed>.001f&&p.wallClings<MaxWallClings&&p.wallCooldown<=0&&V3.Dot(p.dashDirection,push/pushed)<-.15f)
             {
                 p.wallNormal=push/pushed;p.clingLeft=WallClingSeconds;p.wallClings++;
                 p.dashLeft=0;p.wallDashing=false;p.verticalSpeed=0;p.position.y=Math.Max(p.position.y,beforeY);
@@ -279,6 +290,7 @@ namespace DodgeballPrototype
             if(!canAct)p.clingLeft=0;   // a hit or a punch knocks the player off the wall
             bool wallLaunch=canAct&&p.clingLeft>0&&(input.dash||input.jump);
             if(wallLaunch)WallDash(p);
+            else if(canAct&&input.dash&&p.clingLeft<=0&&p.dazeLeft<=0&&GrabWall(p,move)){}
             else if(canAct && input.dash && p.dashCooldown<=0 && p.clingLeft<=0 && p.dazeLeft<=0)
             {
                 p.dashDirection=move.Length>.1f?move.Normalized:V3.Forward(p.yaw);p.dashCount++;p.wallDashing=false;
@@ -296,6 +308,8 @@ namespace DodgeballPrototype
                 // Pressing E must be aimed at an existing incoming ball, not a blanket contact shield.
                 p.catchArmed=false;foreach(var ball in Balls())p.catchArmed|=CanCatch(p,ball);
             }
+            else if(p.catchLeft>CatchSeconds-CatchArmGraceSeconds&&!p.catchArmed)
+                foreach(var ball in Balls())p.catchArmed|=CanCatch(p,ball);
             if(!holding)
             {
                 p.charging=false;p.charge=0;
@@ -346,6 +360,18 @@ namespace DodgeballPrototype
             }
             else if(!input.charge) {p.charging=false;p.charge=0;}
         }
+        // Roll pressed in the air close to a wall: grab it straight away (probe toward the move direction, else the look).
+        public static bool GrabWall(PlayerState p,V3 move)
+        {
+            if(p.grounded||p.wallClings>=MaxWallClings||p.wallCooldown>0||p.knockLeft>0)return false;
+            V3 direction=move.Length>.1f?move.Normalized:V3.Forward(p.yaw);
+            var probe=new PlayerState{position=p.position,grounded=false};
+            V3 push=ArenaMap.Move(probe,direction*WallGrabReach,.0001f,false);float pushed=push.Length;
+            if(pushed<.001f||V3.Dot(direction,push/pushed)>-.3f)return false;
+            p.wallNormal=push/pushed;p.clingLeft=WallClingSeconds;p.wallClings++;
+            p.dashLeft=0;p.wallDashing=false;p.verticalSpeed=0;
+            return true;
+        }
         // Launch off the wall the player is clinging to, along the camera direction (bounced off the wall if it points
         // into it). Looking up gives a higher hop. Counts as a roll for dodging, but uses no roll cooldown.
         void WallDash(PlayerState p)
@@ -354,6 +380,7 @@ namespace DodgeballPrototype
             if(into<0)look=look-n*(2*into);
             look=look+n*.35f;look.y=0;look=look.Normalized;
             p.dashDirection=look;p.dashLeft=DodgeSeconds;p.wallDashing=true;p.clingLeft=0;p.dashCount++;p.wallDashCount++;
+            p.wallCooldown=WallClingCooldownSeconds;
             float up=-(float)Math.Sin(p.pitch*Math.PI/180);
             p.verticalSpeed=V3.Clamp(5+8*up,2,9);p.grounded=false;
             Say(p.name+" / WALL DASH");
@@ -363,24 +390,28 @@ namespace DodgeballPrototype
         void Punch(PlayerState p)
         {
             p.punchLeft=PunchSeconds;p.punchCooldown=PunchCooldownSeconds;p.punchCount++;
-            // The nearest rival holding a ball. Teammates are never punched.
-            BallState b=null;PlayerState victim=null;float nearest=float.MaxValue;
-            foreach(var ball in Balls())
+            // The nearest rival in reach (in front, about the same height, nothing in between). Teammates are never punched.
+            PlayerState victim=null;float nearest=float.MaxValue;V3 push=new V3();
+            foreach(var other in State.players)
             {
-                var holder=ball.mode=="held"?Player(ball.owner):null;
-                if(holder==null||!Enemies(p,holder))continue;
-                float d=Flat(holder.position-p.position);if(d<nearest){nearest=d;victim=holder;b=ball;}
+                if(!Enemies(p,other)||other.hp<=0)continue;
+                V3 offset=other.position-p.position;float vertical=Math.Abs(offset.y);offset.y=0;
+                float distance=offset.Length;
+                bool facing=distance<.001f||V3.Dot(V3.Forward(p.yaw),offset/distance)>=PunchCosine;
+                if(distance>PunchRange||vertical>1.2f||!facing||distance>=nearest)continue;
+                if(!ArenaMap.Clear(p.position+new V3(0,1.2f,0),other.position+new V3(0,1.2f,0)))continue;
+                nearest=distance;victim=other;push=distance>.05f?offset/distance:V3.Forward(p.yaw);
             }
             if(victim==null){Say(p.name+" / PUNCH");return;}
-            V3 offset=victim.position-p.position;float vertical=Math.Abs(offset.y);offset.y=0;
-            float distance=offset.Length;
-            bool facing=distance<.001f||V3.Dot(V3.Forward(p.yaw),offset/distance)>=PunchCosine;
-            bool clear=ArenaMap.Clear(p.position+new V3(0,1.2f,0),victim.position+new V3(0,1.2f,0));
-            if(distance>PunchRange||vertical>1.2f||!facing||!clear){Say(p.name+" / PUNCH MISSED");return;}
             p.punchHitCount++;
-            victim.stunLeft=Math.Max(victim.stunLeft,PunchStunSeconds);
-            victim.charging=false;victim.charge=0;victim.fakeLeft=0;
-            // The ball pops out in a random direction: nobody is guaranteed to get it back.
+            // No damage: the victim is dazed like a hit (stars, slower, no roll) and knocked away from the puncher.
+            victim.stunLeft=Math.Max(victim.stunLeft,PunchStunSeconds);victim.dazeLeft=Math.Max(victim.dazeLeft,DazeSeconds);
+            victim.charging=false;victim.charge=0;victim.fakeLeft=0;victim.catchLeft=0;victim.catchArmed=false;
+            victim.knockVelocity=push*PunchPush;victim.knockLeft=ShockSeconds;victim.dashLeft=0;victim.wallDashing=false;victim.clingLeft=0;
+            victim.verticalSpeed=Math.Max(victim.verticalSpeed,PunchLift);victim.grounded=false;
+            var b=HeldBy(victim);
+            if(b==null){Say(p.name+" / PUNCH! "+victim.name+" STAGGERS");return;}
+            // A held ball pops out in a random direction: nobody is guaranteed to get it back.
             double angle=random.NextDouble()*Math.PI*2;
             V3 popDirection=new V3((float)Math.Sin(angle),0,(float)Math.Cos(angle));
             float popSpeed=PunchPopMin+(float)random.NextDouble()*(PunchPopMax-PunchPopMin);
@@ -401,7 +432,7 @@ namespace DodgeballPrototype
             {
                 bool justThrown=ball.mode=="flying"&&ball.thrower!=0&&ball.thrower!=p.id&&ball.flightTime<=FieldCoyoteSeconds+.0001f;
                 var h=ball.mode=="held"?Player(ball.owner):justThrown?Player(ball.thrower):null;
-                if(h!=null&&Enemies(p,h)&&Flat(h.position-p.position)<=FieldRadius&&Math.Abs(h.position.y-p.position.y)<3)
+                if(h!=null&&Enemies(p,h)&&Flat(h.position-p.position)<=FieldRadius&&Math.Abs(h.position.y-p.position.y)<4)
                 {float d=Flat(h.position-p.position);if(holder==null||d<best){best=d;b=ball;holder=h;}}
             }
             if(holder==null)
@@ -542,8 +573,9 @@ namespace DodgeballPrototype
                 bool teammate=throwerState!=null&&!Enemies(throwerState,p);
                 // A teammate is never hurt: the ball reaching them is a pass, even while they are still invulnerable.
                 if(p.id==b.thrower||p.hp<=0||(p.invulnerableLeft>0&&!teammate))continue;
+                float reach=p.catchLeft>0&&p.catchArmed&&!teammate&&CanCatch(p,b)?CatchReach:0;
                 for(int h=0;h<3;h++)
-                    if(SegmentSphere(b.position,destination,p.position+new V3(0,.42f+h*.48f,0),.42f+ArenaMap.BallRadius,out float hit)&&hit<contact)
+                    if(SegmentSphere(b.position,destination,p.position+new V3(0,.42f+h*.48f,0),.42f+ArenaMap.BallRadius+reach,out float hit)&&hit<contact)
                     {contact=hit;hitPlayer=p;}
             }
             if(hitPlayer!=null)
@@ -713,7 +745,7 @@ namespace DodgeballPrototype
                 p.yaw=p.team==1?0:180;p.pitch=0;p.dashLeft=p.dashCooldown=p.catchLeft=p.catchCooldown=p.stunLeft=0;
                 p.charge=p.bonusLeft=p.fakeLeft=p.invulnerableLeft=p.throwLeft=0;p.charging=p.catchArmed=false;
                 p.punchLeft=p.punchCooldown=p.skillCooldown=0;
-                p.clingLeft=0;p.wallClings=0;p.wallDashing=p.throwCancelled=false;p.knockLeft=0;p.knockVelocity=new V3();p.dazeLeft=0;
+                p.clingLeft=0;p.wallClings=0;p.wallCooldown=0;p.wallDashing=p.throwCancelled=false;p.knockLeft=0;p.knockVelocity=new V3();p.dazeLeft=0;
                 inputs[p.id]=new InputCommand{yaw=p.yaw,sequence=p.ack};
             }
             State.rally=State.rallyThrower=0;

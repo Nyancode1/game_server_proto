@@ -48,7 +48,7 @@ namespace DodgeballPrototype
         int lastDodge,lastCatch,lastPunch;bool countersPrimed;
 
         // Room lobby, results and profile / shop pieces.
-        sealed class LobbySlot{public RectTransform root;public Image card,mine,band,floor,crown,ready;public RawImage render;public TMP_Text number,name,badge;public GameObject filled,empty;public int playerId;}
+        sealed class LobbySlot{public RectTransform root;public Image card,mine,band,floor,crown,ready;public RawImage render;public TMP_Text number,name,badge,emptyLabel;public GameObject filled,empty;public int playerId;}
         sealed class ResultRow{public RectTransform root;public Image bar,avatar,mvp;public TMP_Text name,sub;public TMP_Text[] cells;}
         sealed class ShopCard{public RectTransform root;public Image swatch;public RawImage icon;public TMP_Text name,status;}
         TMP_Text[] lobbyPills,chatLines;TMP_Text chatNotice,startTitle,startSub,slotMenuMove,profileSub,teamButtonLabel,mapName,mapTheme,mapMystery;
@@ -56,7 +56,7 @@ namespace DodgeballPrototype
         ModelStand[] slotStands;ModelStand previewStand;float previewYaw;
         Button skinPrevious,skinNext;RawImage skinIcon;TMP_Text skinName;string skinSentFor;
         readonly LobbySlot[] slots=new LobbySlot[4];Button shuffleButton,balanceButton,startButton;TMP_InputField chatField;
-        Image[] ballOptions,roundOptions;Image rankedTrack;RectTransform rankedKnob,slotMenu;GameObject slotMenuBlocker;int menuTarget,menuSlot;
+        Image[] ballOptions,roundOptions,sizeOptions;Image autoTrack;RectTransform autoKnob;float autoReadySent;Image rankedTrack;RectTransform rankedKnob,slotMenu;GameObject slotMenuBlocker;int menuTarget,menuSlot;
         GameObject resultsPage,rewardLevelUp;TMP_Text resultTitle,resultSub,rewardRank,rewardRankDelta,rewardRankInfo,rewardRankDetail,rewardLevel,rewardXp,rewardXpInfo,rewardXpDetail,rewardCoins,rewardCoinsInfo,resultBack;
         Image rewardRankFill,rewardXpFill;readonly ResultRow[] resultRows=new ResultRow[4];int resultsDismissed=-1,resultsOpened=-1;bool profileFromLobby;
         GameObject profilePage;TMP_Text profileCoins,profileBigName,profileLevel,profileRank,profileRankInfo,profileModes,shopButtonLabel;
@@ -84,6 +84,8 @@ namespace DodgeballPrototype
         void OnDestroy(){Loc.Changed-=Rebuild;if(canvas)Destroy(canvas.gameObject);}
         void Rebuild(){if(canvas)Destroy(canvas.gameObject);planShown=minimapShown=-1;mainEntries.Clear();tabs.Clear();ladderChips.Clear();mapPlayers.Clear();mapBalls.Clear();Build();}
 
+        // The menu font (with the Korean fallback), also used by the name labels over the players.
+        public static TMP_FontAsset Font{get{if(bold==null)CreateFonts();return bold;}}
         // Windows fonts so Korean renders: Bahnschrift for Latin and numbers, Malgun Gothic for Hangul.
         static void CreateFonts()
         {
@@ -148,7 +150,7 @@ namespace DodgeballPrototype
             for(int i=0;i<keys.Length;i++){int index=i;mainEntries.Add(Entry(p,Loc.T(keys[i]),84,488+i*72,400,66,30,()=>ActivateMain(index),()=>mainSelection=index));}
             // Player profile chip: click to rename.
             var chip=Card(p,"Profile",1264,48,240,64,new Color(PanelColor.r,PanelColor.g,PanelColor.b,.85f),32,true);
-            Clickable(chip.gameObject,()=>{renameOpen=true;renameField.text=game.PlayerName;renameField.ActivateInputField();});
+            Clickable(chip.gameObject,OpenRename);
             var avatar=Circle(chip,"Avatar",10,10,44,Cyan);
             profileInitial=Text(avatar.rectTransform,"",0,0,44,44,22,Ink,TextAlignmentOptions.Center);
             profileName=Text(chip,"",68,10,160,26,20,Paper);profileName.overflowMode=TextOverflowModes.Ellipsis;profileName.textWrappingMode=TextWrappingModes.NoWrap;
@@ -254,14 +256,21 @@ namespace DodgeballPrototype
             foreach(var b in new[]{shuffleButton,balanceButton})b.GetComponentInChildren<TMP_Text>().fontSize=15;
             MakeButton(p,Loc.T("lobby.style"),780,790,320,70,Style.Secondary,()=>{profileFromLobby=true;shopPick=Progress.Equipped(shopSlot);}).GetComponentInChildren<TMP_Text>().fontSize=17;
             // Start (host) or ready (everyone else)
-            startButton=MakeButton(p,"",1120,624,420,236,Style.Primary,()=>
+            // Auto ready (saved on this PC): readies you whenever you are in a room lobby and not ready.
+            var auto=Card(p,"Auto ready",1120,624,420,44,PanelTone(),12,false);
+            Text(auto,Loc.T("lobby.autoReady"),18,10,250,24,16,Paper,TextAlignmentOptions.TopLeft,false);
+            autoTrack=Rounded(auto,"Toggle",346,8,56,28,Cyan,14);autoTrack.raycastTarget=true;
+            autoKnob=Circle(autoTrack.rectTransform,"Knob",30,4,20,Ink).rectTransform;
+            Clickable(autoTrack.gameObject,()=>{AutoReady=!AutoReady;autoReadySent=0;});
+            startButton=MakeButton(p,"",1120,680,420,180,Style.Primary,()=>
             {
                 var me=game.LocalPlayer;if(me==null)return;
-                if(game.IsHost)game.Lobby("start");else game.Lobby("ready",0,me.ready?0:1);
+                if(game.IsHost)game.Lobby("start");
+                else{if(me.ready)AutoReady=false;game.Lobby("ready",0,me.ready?0:1);}
             });
             startTitle=startButton.GetComponentInChildren<TMP_Text>();startTitle.fontSize=46;
-            startTitle.rectTransform.anchoredPosition=new Vector2(0,-70);startTitle.rectTransform.sizeDelta=new Vector2(420,70);
-            startSub=Text(startButton.transform,"",20,150,380,50,15,Ink,TextAlignmentOptions.Top,false);
+            startTitle.rectTransform.anchoredPosition=new Vector2(0,-48);startTitle.rectTransform.sizeDelta=new Vector2(420,70);
+            startSub=Text(startButton.transform,"",20,116,380,50,15,Ink,TextAlignmentOptions.Top,false);
             // Slot menu (host clicks another player's slot)
             slotMenuBlocker=Image(p,"Menu blocker",-400,-200,2400,1300,new Color(0,0,0,0)).gameObject;
             Clickable(slotMenuBlocker,()=>menuTarget=0);
@@ -304,7 +313,12 @@ namespace DodgeballPrototype
             rankedTrack=Rounded(panel,"Ranked",118,442,56,28,Cyan,14);rankedTrack.raycastTarget=true;
             rankedKnob=Circle(rankedTrack.rectTransform,"Knob",30,4,20,Ink).rectTransform;
             Clickable(rankedTrack.gameObject,()=>{if(game.World!=null)game.Lobby("ranked",0,game.World.ranked?0:1);});
+            // Room size 2-4 (never below the players already here).
+            Text(panel,Loc.T("lobby.size"),196,446,60,24,15,Muted,TextAlignmentOptions.TopLeft,false);
+            sizeOptions=new Image[3];
+            for(int i=0;i<3;i++){int v=i+2;sizeOptions[i]=Option(panel,v.ToString(),254+i*48,442,44,()=>game.Lobby("capacity",0,v));}
         }
+        static bool AutoReady{get{return PlayerPrefs.GetInt("P90.AutoReady",0)==1;}set{PlayerPrefs.SetInt("P90.AutoReady",value?1:0);PlayerPrefs.Save();}}
         void StepSkin(int step)
         {
             var w=game.World;if(w==null)return;
@@ -372,7 +386,7 @@ namespace DodgeballPrototype
             s.badge=Text(info.rectTransform,"",12,52,222,24,15,Paper,TextAlignmentOptions.Top);
             s.empty=Group(s.root,"Empty");var e=s.empty.transform;
             Image(e,"Ring",73,150,100,100,new Color(1,1,1,.14f)).sprite=ringSprite;
-            Text(e,Loc.T("lobby.empty"),0,270,246,34,20,Dim,TextAlignmentOptions.Top);
+            s.emptyLabel=Text(e,Loc.T("lobby.empty"),0,270,246,34,20,Dim,TextAlignmentOptions.Top);
             return s;
         }
         void OnSlot(int index)
@@ -391,7 +405,7 @@ namespace DodgeballPrototype
             var host=Find(w.hostId);
             lobbyTitle.text=Loc.F("room.name",host!=null?host.name:game.PlayerName);
             int a=0,b=0;foreach(var x in w.players){if(x.team==1)a++;else b++;}
-            string[] pills={Loc.F("lobby.mode",a,b),MapLabel(w),Loc.T("lobby.rounds"+w.roundsToWin),Loc.F("lobby.count",w.players.Length)};
+            string[] pills={Loc.F("lobby.mode",a,b),MapLabel(w),Loc.T("lobby.rounds"+w.roundsToWin),Loc.F("lobby.count",w.players.Length,w.capacity)};
             float px=230;
             for(int i=0;i<4;i++)
             {
@@ -410,7 +424,8 @@ namespace DodgeballPrototype
             {
                 var s=slots[i];var x=i<order.Count?order[i]:null;s.playerId=x==null?0:x.id;
                 s.filled.SetActive(x!=null);s.empty.SetActive(x==null);slotStands[i].Visible=x!=null;
-                if(x==null){s.card.color=Hex("0A111B");s.mine.gameObject.SetActive(false);continue;}
+                // Slots past the room size are closed.
+                if(x==null){bool closed=i>=w.capacity;s.card.color=Hex(closed?"06090F":"0A111B");s.emptyLabel.text=Loc.T(closed?"lobby.closed":"lobby.empty");s.mine.gameObject.SetActive(false);continue;}
                 Color c=x.team==2?Coral:Cyan;bool mine=x.id==me.id,isHost=x.id==w.hostId;
                 s.card.color=Color.Lerp(Hex("0D1622"),c,.2f);s.band.color=c;s.floor.color=new Color(c.r,c.g,c.b,.28f);
                 s.mine.gameObject.SetActive(mine);s.mine.color=new Color(c.r,c.g,c.b,.9f);
@@ -442,6 +457,10 @@ namespace DodgeballPrototype
             for(int i=0;i<3;i++)SetOption(roundOptions[i],w.roundsToWin==i+1,game.IsHost);
             rankedTrack.color=w.ranked?Cyan:Raised;rankedKnob.anchoredPosition=new Vector2(w.ranked?32:4,-4);rankedKnob.GetComponent<Image>().color=w.ranked?Ink:Muted;
             rankedTrack.raycastTarget=game.IsHost;
+            for(int i=0;i<3;i++)SetOption(sizeOptions[i],w.capacity==i+2,game.IsHost&&i+2>=w.players.Length);
+            // Auto ready: the host never needs it (the host starts the match).
+            bool auto=AutoReady;autoTrack.color=auto?Cyan:Raised;autoKnob.anchoredPosition=new Vector2(auto?32:4,-4);autoKnob.GetComponent<Image>().color=auto?Ink:Muted;
+            if(auto&&!game.IsHost&&!me.ready&&Time.unscaledTime-autoReadySent>.5f){autoReadySent=Time.unscaledTime;game.Lobby("ready",0,1);}
             // Chat: newest at the bottom; names in team colour.
             var chat=w.chat??new ChatLine[0];
             for(int i=0;i<chatLines.Length;i++)
@@ -476,6 +495,8 @@ namespace DodgeballPrototype
                 slotMenuMove.text=UiIcons.Tag("swap")+" "+Loc.T(target.team==1?"lobby.sendB":"lobby.sendA");
             }
         }
+        // LAN rooms are advertised as "<host> ROOM"; the list already says "<host>'s room".
+        static string RoomHost(string name){return name!=null&&name.EndsWith(" ROOM")?name.Substring(0,name.Length-5):name??"";}
         static string MapLabel(WorldState w){return w.mapChoice<0?Loc.T("map.random"):Loc.T("map."+w.map);}
         static string Escape(string s){return string.IsNullOrEmpty(s)?"":s.Replace("<","").Replace(">","");}
         void SetOption(Image option,bool on,bool enabled)
@@ -529,7 +550,9 @@ namespace DodgeballPrototype
             Text(p,Loc.T("results.footer"),60,846,1400,22,13,Dim,TextAlignmentOptions.TopLeft,false);
             resultsPage.SetActive(false);
         }
-        bool ResultsVisible {get{return game.LastReward!=null&&game.LastRewardMatch!=resultsDismissed&&game.World!=null&&(game.World.phase=="matchOver"||game.World.phase=="waiting");}}
+        // The results stay up for the whole match-over countdown (closing them early used to uncover the pause window);
+        // "back to room" pressed during it only keeps them from reopening in the room.
+        bool ResultsVisible {get{return game.LastReward!=null&&game.World!=null&&(game.World.phase=="matchOver"||(game.World.phase=="waiting"&&game.LastRewardMatch!=resultsDismissed));}}
         void UpdateResults()
         {
             var w=game.World;var me=game.LocalPlayer;var r=game.LastReward;if(w==null||me==null||r==null)return;
@@ -566,7 +589,7 @@ namespace DodgeballPrototype
             rewardXpDetail.text=Loc.F("results.xpDetail",Progress.BaseXp,r.win?Progress.WinXp:0,me.hitCount,me.catchSuccessCount,me.passCount,me.koCount);
             rewardCoins.text=Loc.F("results.coins",r.coins);
             rewardCoinsInfo.text=Loc.F("results.coinsDetail",r.win?Progress.WinCoins:Progress.LossCoins,r.levelUp?Progress.LevelCoins*(r.newLevel-r.oldLevel):0,Progress.Data.coins);
-            resultBack.text=w.phase=="matchOver"?Loc.F("results.backIn",Mathf.CeilToInt(Mathf.Max(0,w.phaseLeft))):Loc.T("results.back");
+            resultBack.text=w.phase=="matchOver"?(resultsDismissed==game.LastRewardMatch?Loc.T("results.returning")+" ":Loc.T("results.back")+" ")+"("+Mathf.CeilToInt(Mathf.Max(0,w.phaseLeft))+")":Loc.T("results.back");
         }
         static int Score(PlayerState p){return (p.hitCount*3+p.koCount*4+p.catchSuccessCount*3+p.passCount*2+p.punchHitCount)*40;}
 
@@ -582,7 +605,9 @@ namespace DodgeballPrototype
             // Left: player, rank, record
             var info=Card(p,"Info",60,120,440,730,PanelTone(),16,true);
             profileAvatar=Circle(info,"Avatar",26,26,72,Cyan);
-            profileBigName=Text(info,"",116,34,300,36,28,Paper);profileBigName.richText=false;
+            profileBigName=Text(info,"",116,34,220,36,28,Paper);profileBigName.richText=false;
+            profileBigName.textWrappingMode=TextWrappingModes.NoWrap;profileBigName.overflowMode=TextOverflowModes.Ellipsis;
+            MakeButton(info,Loc.T("rename.edit"),340,36,76,32,Style.Secondary,OpenRename).GetComponentInChildren<TMP_Text>().fontSize=14;
             profileLevel=Text(info,"",116,72,300,22,14,Muted,TextAlignmentOptions.TopLeft,false);
             profileShield=Rounded(info,"Shield",26,130,80,90,Paper,18);
             profileRank=Text(info,"",124,138,300,34,28,Paper);profileRankInfo=Text(info,"",124,176,300,20,13,Muted,TextAlignmentOptions.TopLeft,false);
@@ -769,6 +794,7 @@ namespace DodgeballPrototype
             MakeButton(card,Loc.T("common.save"),248,212,200,56,Style.Primary,SaveName);
             renamePopup.SetActive(false);
         }
+        void OpenRename(){renameOpen=true;renameField.text=game.PlayerName;renameField.ActivateInputField();}
         void SaveName(){if(!string.IsNullOrWhiteSpace(renameField.text))game.SetPlayerName(renameField.text);renameOpen=false;}
 
         void BuildBusy()
@@ -993,7 +1019,9 @@ namespace DodgeballPrototype
             if(results)UpdateResults();
             if(profile&&!results)UpdateProfile();
             HideStands(lobbyPage.activeSelf,profilePage.activeSelf);
-            renamePopup.SetActive(renameOpen&&page==Page.Main);
+            // Opened from the main menu chip or the profile page (also when it is opened from a room lobby).
+            renamePopup.SetActive(renameOpen&&(page==Page.Main||profilePage.activeSelf));
+            if(renameOpen)renamePopup.transform.SetAsLastSibling();
             bool busy=game.Busy||(game.Connected&&game.World==null);
             busyPopup.SetActive(busy&&page==Page.Find);
             if(busy)busyLabel.text=Loc.T(game.CreatingRoom||game.IsHosting?"busy.creating":"busy.joining")+new string('.',(int)(Time.unscaledTime*2)%3);
@@ -1040,10 +1068,10 @@ namespace DodgeballPrototype
             {
                 int index=roomPage*4+i;var r=rows[i];bool visible=index<rooms.Count;r.root.SetActive(visible);r.room=visible?rooms[index]:null;
                 if(!visible)continue;
-                bool open=r.room.Players<GameSimulation.MaxPlayers;
-                r.name.text=Loc.F("room.name",r.room.Name);r.name.color=open?Paper:Muted;
+                bool open=r.room.Players<r.room.Capacity;
+                r.name.text=Loc.F("room.name",RoomHost(r.room.Name));r.name.color=open?Paper:Muted;
                 r.initial.text=r.room.Name.Length>0?r.room.Name.Substring(0,1):"?";
-                r.players.text=Loc.F("room.players",r.room.Players);
+                r.players.text=Loc.F("room.players",r.room.Players,r.room.Capacity);
                 r.avatar.color=open?Coral:Dim;r.background.color=new Color(Raised.r,Raised.g,Raised.b,open?.75f:.35f);
                 r.pill.color=open?new Color(Cyan.r,Cyan.g,Cyan.b,.14f):new Color(1,1,1,.06f);
                 r.pillLabel.text=Loc.T(open?"room.open":"room.full");r.pillLabel.color=open?Cyan:Dim;

@@ -13,36 +13,37 @@ namespace DodgeballPrototype
     public sealed class LanRoom
     {
         public string Id,Name,Address;
-        public int Port,Players;
+        public int Port,Players,Capacity=GameSimulation.MaxPlayers;
         public double LastSeen;
     }
 
     public static class LanDiscovery
     {
         public const int Port=47777;
-        public const string Query="P90_FIND_1|",Reply="P90_ROOM_1|";
+        public const string Query="P90_FIND_1|",Reply="P90_ROOM_2|";
         public static bool IsTransient(SocketException error)
         {
             return error.SocketErrorCode==SocketError.ConnectionReset||error.SocketErrorCode==SocketError.ConnectionRefused||
                 error.SocketErrorCode==SocketError.HostUnreachable||error.SocketErrorCode==SocketError.NetworkUnreachable;
         }
-        public static byte[] Advertisement(string nonce,string id,string name,int port,int players)
+        public static byte[] Advertisement(string nonce,string id,string name,int port,int players,int capacity)
         {
-            return Encoding.UTF8.GetBytes(Reply+nonce+"|"+id+"|"+port+"|"+players+"|"+Convert.ToBase64String(Encoding.UTF8.GetBytes(name)));
+            return Encoding.UTF8.GetBytes(Reply+nonce+"|"+id+"|"+port+"|"+players+"|"+capacity+"|"+Convert.ToBase64String(Encoding.UTF8.GetBytes(name)));
         }
         public static bool TryRead(byte[] data,string nonce,IPAddress source,out LanRoom room)
         {
             room=null;
             if(data==null||data.Length>512||source.AddressFamily!=AddressFamily.InterNetwork)return false;
             string[] parts=Encoding.UTF8.GetString(data).Split('|');
-            if(parts.Length!=6||parts[0]+"|"!=Reply||parts[1]!=nonce||!Guid.TryParseExact(parts[2],"N",out _)||
+            if(parts.Length!=7||parts[0]+"|"!=Reply||parts[1]!=nonce||!Guid.TryParseExact(parts[2],"N",out _)||
                 !int.TryParse(parts[3],out int port)||port<1024||port>65535||
-                !int.TryParse(parts[4],out int players)||players<0||players>2)return false;
+                !int.TryParse(parts[4],out int players)||players<0||players>GameSimulation.MaxPlayers||
+                !int.TryParse(parts[5],out int capacity)||capacity<2||capacity>GameSimulation.MaxPlayers)return false;
             try
             {
-                string name=Encoding.UTF8.GetString(Convert.FromBase64String(parts[5]));
+                string name=Encoding.UTF8.GetString(Convert.FromBase64String(parts[6]));
                 if(name.Length<1||name.Length>32)return false;
-                room=new LanRoom{Id=parts[2],Name=name,Address=source.ToString(),Port=port,Players=players};return true;
+                room=new LanRoom{Id=parts[2],Name=name,Address=source.ToString(),Port=port,Players=players,Capacity=capacity};return true;
             }
             catch(FormatException){return false;}
         }
@@ -129,7 +130,7 @@ namespace DodgeballPrototype
                 if(existing==null){if(Rooms.Count>=64)continue;existing=room;Rooms.Add(existing);}
                 // Prefer a usable LAN address when both the loopback and LAN probes find our own room.
                 if(existing.Address==null||!IPAddress.IsLoopback(IPAddress.Parse(room.Address)))existing.Address=room.Address;
-                existing.Name=room.Name;existing.Port=room.Port;existing.Players=room.Players;existing.LastSeen=now;
+                existing.Name=room.Name;existing.Port=room.Port;existing.Players=room.Players;existing.Capacity=room.Capacity;existing.LastSeen=now;
             }
             Rooms.RemoveAll(room=>now-room.LastSeen>3.5);
             Rooms.Sort((a,b)=>{int order=string.CompareOrdinal(a.Name,b.Name);return order!=0?order:string.CompareOrdinal(a.Id,b.Id);});
