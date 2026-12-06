@@ -57,9 +57,23 @@ namespace DodgeballPrototype
         float stepOffset;
         readonly SmoothCameraFollow cameraFollow=new SmoothCameraFollow();
         bool jumpPredictionQueued,jumpAwaitingAck;int jumpSequence;float jumpStarted;
-        Transform entities,ballVisual;TrailRenderer trail;Light ballLight;
-        BallFlightVfx ballFx;GravityFieldVfx fieldFx;
-        Material ballMaterial;float yaw,pitch=12,sendTime,lastSnapshot,visualShake,connectStarted;
+        // One drawn ball per server ball: State.ball, and State.ball2 in two-ball rooms (hidden while "off").
+        sealed class BallView
+        {
+            public readonly Transform Visual;public readonly TrailRenderer Trail;public readonly Light Light;
+            public readonly BallFlightVfx Fx;public readonly Material Material;
+            public BallView(Transform parent,string name)
+            {
+                Material=ArenaView.Surface(new Color(1,.65f,.12f),.5f);
+                Visual=ArenaView.Shape(name,PrimitiveType.Sphere,parent,new Vector3(0,ArenaMap.BallRadius,0),Vector3.one*(ArenaMap.BallRadius*2),Material,false).transform;
+                Trail=Visual.gameObject.AddComponent<TrailRenderer>();Trail.time=.38f;Trail.startWidth=.25f;Trail.endWidth=.015f;
+                Trail.minVertexDistance=.06f;Trail.material=ArenaView.Surface(new Color(1,.45f,.1f),2);Trail.emitting=false;
+                Fx=Visual.gameObject.AddComponent<BallFlightVfx>();Fx.Initialize(Trail);
+                Light=Visual.gameObject.AddComponent<Light>();Light.range=3;Light.intensity=1.7f;Light.color=new Color(1,.55f,.1f);
+            }
+        }
+        Transform entities;BallView[] balls;GravityFieldVfx fieldFx;
+        float yaw,pitch=12,sendTime,lastSnapshot,visualShake,connectStarted;
         InputCommand pending=new InputCommand();int sequence,lastRound,oldHp=2;
         bool wasPlaying,smoke,smokeSawTwo;float smokeStart,smokeDuration=14;string smokeCapture;bool captured;
         Vector3 lastPosition;float traveled;int received;
@@ -80,12 +94,7 @@ namespace DodgeballPrototype
             ViewCamera.fieldOfView=70;ViewCamera.nearClipPlane=.1f;ViewCamera.farClipPlane=180;
             ViewCamera.clearFlags=CameraClearFlags.SolidColor;ViewCamera.backgroundColor=new Color(.055f,.085f,.12f);
             entities=new GameObject("Network visuals").transform;
-            ballMaterial=ArenaView.Surface(new Color(1,.65f,.12f),.5f);
-            ballVisual=ArenaView.Shape("Dodgeball",PrimitiveType.Sphere,entities,new Vector3(0,ArenaMap.BallRadius,0),Vector3.one*(ArenaMap.BallRadius*2),ballMaterial,false).transform;
-            trail=ballVisual.gameObject.AddComponent<TrailRenderer>();trail.time=.38f;trail.startWidth=.25f;trail.endWidth=.015f;
-            trail.minVertexDistance=.06f;trail.material=ArenaView.Surface(new Color(1,.45f,.1f),2);trail.emitting=false;
-            ballFx=ballVisual.gameObject.AddComponent<BallFlightVfx>();ballFx.Initialize(trail);
-            ballLight=ballVisual.gameObject.AddComponent<Light>();ballLight.range=3;ballLight.intensity=1.7f;ballLight.color=new Color(1,.55f,.1f);
+            balls=new[]{new BallView(entities,"Dodgeball"),new BallView(entities,"Dodgeball 2")};
             PlayerName=PlayerPrefs.GetString("P90.Name","PLAYER");Address=PlayerPrefs.GetString("P90.Address","127.0.0.1");
             arguments=Environment.GetCommandLineArgs();
             string address=Arg("--p90-connect"),name=Arg("--p90-name"),port=Arg("--p90-port");
@@ -110,7 +119,7 @@ namespace DodgeballPrototype
             while(Time.unscaledTime-smokeStart<12)
             {
                 foreach(var room in Rooms)
-                    if(room.Name==roomName&&room.Players<2){JoinRoom(room,PlayerName);yield break;}
+                    if(room.Name==roomName&&room.Players<GameSimulation.MaxPlayers){JoinRoom(room,PlayerName);yield break;}
                 yield return null;
             }
             Status="Room not found. Check that both PCs are on the same network.";
@@ -119,7 +128,7 @@ namespace DodgeballPrototype
         public void JoinRoom(LanRoom room,string name)
         {
             if(room==null||Busy||Connected)return;
-            if(room.Players>=2){Status="That room is full.";Fail("error.full");return;}
+            if(room.Players>=GameSimulation.MaxPlayers){Status="That room is full.";Fail("error.full");return;}
             Join(room.Address,name,room.Port);RoomName=room.Name;
         }
         public void Join(string address,string name,int port)
@@ -228,7 +237,8 @@ namespace DodgeballPrototype
             connection?.Dispose();connection=null;World=null;LocalId=0;predictionReady=false;
             predictionVisualOffset=Vector3.zero;stepOffset=0;cameraFollow.Reset();jumpPredictionQueued=jumpAwaitingAck=false;
             foreach(var avatar in avatars.Values)Destroy(avatar.Root);avatars.Clear();
-            trail.Clear();ballFx.ResetPresentation();fieldFx.ResetPresentation();Status="Disconnected";if(openMenu)SetMenu(true);
+            foreach(var b in balls){b.Trail.Clear();b.Fx.ResetPresentation();}
+            fieldFx.ResetPresentation();lastPhase="";smokeReadySent=false;Status="Disconnected";if(openMenu)SetMenu(true);
         }
         public void SetMenu(bool value)
         {
@@ -240,13 +250,17 @@ namespace DodgeballPrototype
             browser?.Update(MenuOpen||!Connected);
             if(connection!=null)
             {
-                if(connection.Connected&&!helloSent){helloSent=true;connection.Send(new Packet{type="hello",name=PlayerName});}
+                if(connection.Connected&&!helloSent){helloSent=true;SendProfile();}
                 while(connection.Read(out string text))
                 {
                     try
                     {
                         var packet=JsonUtility.FromJson<Packet>(text);
-                        if(packet.type=="error"){string error=packet.error;Disconnect();Status=error;Fail(error!=null&&error.Contains("full")?"error.full":"error.connect");break;}
+                        if(packet.type=="error")
+                        {
+                            string error=packet.error??"";Disconnect();Status=error;
+                            Fail(error=="kicked"?"error.kicked":error.Contains("full")?"error.full":error.Contains("in progress")?"error.playing":"error.connect");break;
+                        }
                         if(packet.type=="state"&&packet.world!=null)ReceiveState(packet);
                     }
                     catch(Exception e){Debug.LogWarning("P90 invalid server snapshot: "+e.Message);}
@@ -295,10 +309,42 @@ namespace DodgeballPrototype
             UpdateVisuals(dt);
             if(smoke)UpdateSmoke();
         }
+        // Level, rank and the equipped look come from this PC's profile; sent again whenever the look changes.
+        public void SendProfile()
+        {
+            if(connection==null||!connection.Connected)return;
+            var d=Progress.Data;
+            connection.Send(new Packet{type="hello",name=PlayerName,level=d.level,rankPoints=d.rankPoints,color=d.color,hat=d.hat,trail=d.trail});
+        }
+        // Room lobby commands (ready, team, move, kick, host, shuffle, balance, balls, rounds, ranked, start, chat).
+        // The server checks who may do what; the client only sends the wish.
+        public void Lobby(string command,int target=0,int value=0,string text=null)
+        {
+            if(Connected)connection.Send(new Packet{type="lobby",command=command,target=target,value=value,text=text});
+        }
+        public bool IsHost {get{return World!=null&&World.hostId==LocalId;}}
+        public BallState HeldBall {get{return World==null?null:World.ball.mode=="held"&&World.ball.owner==LocalId?World.ball:World.ball2!=null&&World.ball2.mode=="held"&&World.ball2.owner==LocalId?World.ball2:null;}}
+        public BallState[] BallList {get{return World==null?new BallState[0]:World.ball2!=null&&World.ball2.mode!="off"?new[]{World.ball,World.ball2}:new[]{World.ball};}}
+        // The ball a player is holding or has just thrown (for the arm pose), else the main ball.
+        BallState BallFor(PlayerState p)
+        {
+            var b2=World.ball2;
+            if(b2!=null&&b2.mode!="off"&&((b2.mode=="held"&&b2.owner==p.id)||(b2.mode=="flying"&&b2.thrower==p.id)))return b2;
+            return World.ball;
+        }
+        // Out of the round: the camera follows a teammate who is still standing.
+        public int SpectatingId {get;private set;}
+        // What the last finished match gave on this PC (results screen), recorded once per match.
+        public MatchReward LastReward {get;private set;}
+        public int LastRewardMatch {get;private set;}=-1;
+        string lastPhase="";bool smokeReadySent;float smokeStartSent;
         void ReceiveState(Packet packet)
         {
             World=packet.world;LocalId=packet.localId;lastSnapshot=Time.unscaledTime;received++;
-            if(World.players.Length==2&&World.phase=="playing")smokeSawTwo=true;
+            if(World.players.Length>=2&&World.phase=="playing")smokeSawTwo=true;
+            if(World.phase=="matchOver"&&lastPhase!="matchOver"&&!smoke&&LocalPlayer!=null&&World.matchId!=LastRewardMatch)
+            {LastReward=Progress.Record(World,LocalPlayer);LastRewardMatch=World.matchId;}
+            lastPhase=World.phase;
             foreach(var p in World.players)if(!avatars.ContainsKey(p.id))avatars[p.id]=new PlayerAvatar(p.id,entities);
             var gone=new List<int>();foreach(var id in avatars.Keys)if(Array.Find(World.players,p=>p.id==id)==null)gone.Add(id);
             foreach(int id in gone){Destroy(avatars[id].Root);avatars.Remove(id);}
@@ -351,7 +397,7 @@ namespace DodgeballPrototype
             pending.moveX=move.x;pending.moveZ=move.z;
             pending.jump|=k.spaceKey.wasPressedThisFrame;pending.dash|=k.leftShiftKey.wasPressedThisFrame;
             jumpPredictionQueued|=k.spaceKey.wasPressedThisFrame;
-            bool holdingBall=World.ball.mode=="held"&&World.ball.owner==LocalId;
+            bool holdingBall=HeldBall!=null;
             // Right click: catch when empty-handed, cancel the charge while holding the ball.
             bool right=Mouse.current.rightButton.wasPressedThisFrame;
             pending.catchBall|=(!holdingBall&&right)||k.eKey.wasPressedThisFrame;
@@ -386,11 +432,19 @@ namespace DodgeballPrototype
         void LateUpdate()
         {
             // Animator and the aim correction have now evaluated this frame's hand pose.
-            if(World!=null&&World.ball.mode=="held"&&avatars.TryGetValue(World.ball.owner,out var holder)&&holder.BallGrip)
-                ballVisual.position=holder.BallGrip.position;
+            if(World!=null)
+            {
+                var list=BallList;
+                for(int i=0;i<list.Length;i++)
+                    if(list[i].mode=="held"&&avatars.TryGetValue(list[i].owner,out var holder)&&holder.BallGrip)balls[i].Visual.position=holder.BallGrip.position;
+            }
             if(predictionReady&&LocalPlayer!=null)
             {
                 Vector3 feet=ArenaView.ToUnity(predicted.position)+predictionVisualOffset+Vector3.up*stepOffset;
+                var me=LocalPlayer;SpectatingId=0;
+                if(me.hp<=0&&World.phase=="playing")
+                    foreach(var mate in World.players)
+                        if(mate.id!=LocalId&&mate.team==me.team&&mate.hp>0&&avatars.TryGetValue(mate.id,out var view)){feet=view.Root.transform.position;SpectatingId=mate.id;break;}
                 float dt=Mathf.Min(Time.deltaTime,.05f);
                 Vector3 pivot=cameraFollow.Track(feet,predicted.grounded,dt);
                 Quaternion rotation=Quaternion.Euler(pitch,yaw,0);
@@ -420,14 +474,16 @@ namespace DodgeballPrototype
                     Vector3 jolt=new Vector3(Mathf.PerlinNoise(t,.3f)-.5f,Mathf.PerlinNoise(.7f,t)-.5f,0)*k;
                     ViewCamera.transform.position+=rotation*jolt;
                 }
-                HasTarget=false;
+                // Lock-on preview: the visible rival nearest the centre of the screen (teammates are never targets).
+                HasTarget=false;float best=float.MaxValue;
                 foreach(var p in World.players)
                 {
-                    if(p.id==LocalId)continue;
+                    if(p.id==LocalId||p.team==me.team||p.hp<=0)continue;
                     Vector3 target=ArenaView.ToUnity(p.position)+Vector3.up*1.05f,viewport=ViewCamera.WorldToViewportPoint(target);
-                    HasTarget=viewport.z>0&&viewport.x>.01f&&viewport.x<.99f&&viewport.y>.01f&&viewport.y<.99f&&
+                    bool visible=viewport.z>0&&viewport.x>.01f&&viewport.x<.99f&&viewport.y>.01f&&viewport.y<.99f&&
                         ArenaMap.Clear(ArenaView.ToShared(feet+Vector3.up*1.35f),ArenaView.ToShared(target));
-                    TargetScreen=ViewCamera.WorldToScreenPoint(target+Vector3.up*.7f);
+                    float off=(new Vector2(viewport.x,viewport.y)-new Vector2(.5f,.5f)).sqrMagnitude;
+                    if(visible&&off<best){best=off;HasTarget=true;TargetScreen=ViewCamera.WorldToScreenPoint(target+Vector3.up*.7f);}
                 }
             }
             else
@@ -442,7 +498,8 @@ namespace DodgeballPrototype
         {
             if(World==null)
             {
-                ballVisual.position=new Vector3(0,.65f+Mathf.Sin(Time.time*2)*.1f,0);ballFx.SetVisible(true);ballFx.Present(new BallState(),null);return;
+                balls[0].Visual.position=new Vector3(0,.65f+Mathf.Sin(Time.time*2)*.1f,0);balls[0].Fx.SetVisible(true);balls[0].Fx.Present(new BallState(),null);
+                balls[1].Fx.SetVisible(false);return;
             }
             foreach(var p in World.players)
             {
@@ -456,13 +513,22 @@ namespace DodgeballPrototype
                     target=Vector3.Lerp(from,target,1-Mathf.Exp(-16*dt));
                     if(step)target.y=Mathf.Lerp(from.y,ArenaView.ToUnity(p.position).y,1-Mathf.Exp(-11*dt));
                 }
-                avatar.Update(p,World.ball,target,ViewCamera,dt,p.id==LocalId,p.id==LocalId?yaw:p.yaw);
+                avatar.Update(p,BallFor(p),target,ViewCamera,dt,p.id==LocalId,p.id==LocalId?yaw:p.yaw);
                 if(p.id==LocalId){traveled+=Vector3.Distance(lastPosition,target);lastPosition=target;}
             }
-            ballFx.ObserveExplosion(World);ballFx.ObserveShock(World);fieldFx.Observe(World);
+            balls[0].Fx.ObserveExplosion(World);balls[0].Fx.ObserveShock(World);fieldFx.Observe(World);
             var self=LocalPlayer;if(self!=null&&World.shockId!=lastShockSeen&&lastShockSeen>=0&&self.knockLeft>0)visualShake=Mathf.Max(visualShake,.4f);
             lastShockSeen=World.shockId;
-            BallState b=World.ball;Vector3 pos=ArenaView.ToUnity(b.position);
+            for(int i=0;i<balls.Length;i++)
+            {
+                BallState b=i==0?World.ball:World.ball2;
+                if(b==null||b.mode=="off"){balls[i].Fx.SetVisible(false);balls[i].Trail.Clear();continue;}
+                PresentBall(balls[i],b,dt);
+            }
+        }
+        void PresentBall(BallView view,BallState b,float dt)
+        {
+            Vector3 pos=ArenaView.ToUnity(b.position);
             Transform grip=null;
             if(b.mode=="held"&&avatars.TryGetValue(b.owner,out var holder))
             {grip=holder.BallGrip;pos=grip?grip.position:holder.Root.transform.position+Vector3.up*1.25f+holder.Root.transform.forward*.7f;}
@@ -477,22 +543,31 @@ namespace DodgeballPrototype
                     pos+=(ArenaView.ToUnity(b.velocity)-terminal)*travel+terminal*ahead;
                 }
             }
-            ballVisual.position=Vector3.Distance(ballVisual.position,pos)>4?pos:Vector3.Lerp(ballVisual.position,pos,1-Mathf.Exp(-35*dt));
-            ballVisual.Rotate(new Vector3(150,90,60)*dt,Space.Self);
+            view.Visual.position=Vector3.Distance(view.Visual.position,pos)>4?pos:Vector3.Lerp(view.Visual.position,pos,1-Mathf.Exp(-35*dt));
+            view.Visual.Rotate(new Vector3(150,90,60)*dt,Space.Self);
             // Rally heat: a flying ball shows the heat it was thrown with; a held or loose ball shows the heat built so far.
             int heat=b.mode=="flying"?b.heat:b.mode=="respawning"?0:GameSimulation.HeatLevel(World.rally);
-            ballFx.Present(b,grip,heat);
+            // The thrower's bought trail colour (look only).
+            Color? tint=null;
+            var thrower=b.mode=="flying"?Array.Find(World.players,p=>p.id==b.thrower):null;
+            if(thrower!=null&&Cosmetics.Trail(thrower.trail,out Color trailColor))tint=trailColor;
+            view.Fx.Present(b,grip,heat,tint);
             Color color=b.mode=="pulled"?new Color(.62f,.4f,1f):b.bomb?Color.Lerp(ArenaView.Coral,Color.white,(Mathf.Sin(Time.time*12)+1)*.25f):
                 heat>0?Color.Lerp(BallFlightVfx.HeatColor(heat),Color.white,(Mathf.Sin(Time.time*(6+4*heat))+1)*.12f):
-                b.mode=="flying"?ArenaView.Coral:new Color(1,.67f,.13f);
-            ballMaterial.color=color;ballMaterial.SetColor("_EmissionColor",color*(.6f+.7f*heat));ballLight.color=color;
-            ballLight.intensity=1.7f+1.1f*heat;ballLight.range=3+1.2f*heat;
+                b.mode=="flying"?tint??ArenaView.Coral:new Color(1,.67f,.13f);
+            view.Material.color=color;view.Material.SetColor("_EmissionColor",color*(.6f+.7f*heat));view.Light.color=color;
+            view.Light.intensity=1.7f+1.1f*heat;view.Light.range=3+1.2f*heat;
             // Keep the effect driver alive after hiding the ball so its explosion can finish.
-            ballFx.SetVisible(b.mode!="respawning");
+            view.Fx.SetVisible(b.mode!="respawning");
         }
         void UpdateSmoke()
         {
             float elapsed=Time.unscaledTime-smokeStart;
+            if(Connected&&World!=null&&World.phase=="waiting")
+            {
+                if(!IsHost&&!smokeReadySent){Lobby("ready",0,1);smokeReadySent=true;}
+                if(IsHost&&World.players.Length>=2&&Time.unscaledTime-smokeStartSent>1){Lobby("start");smokeStartSent=Time.unscaledTime;}
+            }
             if(!captured&&elapsed>10&&!string.IsNullOrEmpty(smokeCapture))
             {captured=true;ScreenCapture.CaptureScreenshot(smokeCapture);}
             if(elapsed>smokeDuration)

@@ -61,6 +61,15 @@ namespace DodgeballPrototype
         public float dazeLeft;
         public V3 knockVelocity;
         public bool grounded = true, charging, catchArmed;
+        // 2 vs 2: team 1 = cyan (south), team 2 = coral (north). ready = lobby ready flag.
+        public int team = 1;
+        public bool ready;
+        // Rival fixed by lock-on while charging (0 = none). The HUD draws the lock ring on them.
+        public int lockTarget;
+        // Match counters for the results screen: hits landed with the ball, knockouts, passes to a teammate.
+        public int hitCount, koCount, passCount;
+        // Shown in the lobby and on the avatar. Sent by the client in its hello (kept on that PC, see Progress).
+        public int level = 1, rankPoints, color, hat, trail;
         public double echoedTime;
     }
 
@@ -81,6 +90,15 @@ namespace DodgeballPrototype
         public int heat;
         // Bounces since the ball last flew: the floor gives at most one extra bounce after an impact.
         public int bounces;
+        // The gravity field pulls this ball to the spot its caster stood on.
+        public V3 pullTo;
+    }
+
+    [Serializable]
+    public class ChatLine
+    {
+        public int id, team;
+        public string name, text;
     }
 
     [Serializable]
@@ -99,15 +117,25 @@ namespace DodgeballPrototype
         // Ball bounce event (walls, floor, players): clients play the thud once per id.
         public int bounceId;
         public float bounceSpeed;
+        public V3 bouncePosition;
         // Shockwave event: a point-blank hit blasts nearby players away. Clients draw it once per id.
         public int shockId;
         public V3 shockPosition;
         public float shockTime;
         public float time, roundTime, phaseLeft;
-        // waiting, countdown, playing, roundOver, matchOver
-        public string phase = "waiting", notice = "WAITING FOR TWO PLAYERS";
+        // waiting (room lobby), countdown, playing, roundOver, matchOver
+        public string phase = "waiting", notice = "WAITING FOR PLAYERS";
         public PlayerState[] players = new PlayerState[0];
         public BallState ball = new BallState();
+        // Second ball, only used when the room plays with two balls (mode "off" otherwise).
+        public BallState ball2 = new BallState{mode="off"};
+        // Room settings (host): balls 1-2, rounds needed to win 1-3, ranked on/off.
+        public int hostId, ballCount = 1, roundsToWin = 2;
+        public bool ranked = true;
+        // Team round wins, and the team that won the last finished match (matchId counts finished matches).
+        public int winsA, winsB, matchId, winnerTeam;
+        public int chatId;
+        public ChatLine[] chat = new ChatLine[0];
     }
 
     [Serializable]
@@ -115,6 +143,11 @@ namespace DodgeballPrototype
     {
         public string type, name, error;
         public int protocol = 1, localId;
+        // type "lobby": command (ready, team, move, kick, host, shuffle, balance, balls, rounds, ranked, start, chat)
+        public string command, text;
+        public int target, value;
+        // hello: the player's local profile (level, rank points, cosmetics).
+        public int level, rankPoints, color, hat, trail;
         public InputCommand input;
         public WorldState world;
     }

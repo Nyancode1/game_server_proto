@@ -30,7 +30,8 @@ namespace DodgeballPrototype
             if(world.fieldId==lastField)return;
             lastField=world.fieldId;age=0;stole=world.fieldStole;
             center=ArenaView.ToUnity(world.fieldPosition)+Vector3.up*.08f;
-            color=Color.Lerp(world.fieldOwner==1?ArenaView.Cyan:ArenaView.Coral,new Color(.62f,.4f,1f),.55f);
+            var caster=System.Array.Find(world.players,p=>p.id==world.fieldOwner);
+            color=Color.Lerp(caster!=null&&caster.team==2?ArenaView.Coral:ArenaView.Cyan,new Color(.62f,.4f,1f),.55f);
         }
         public void ResetPresentation(){lastField=-1;age=10;outer.enabled=inner.enabled=glow.enabled=false;}
         void Update()

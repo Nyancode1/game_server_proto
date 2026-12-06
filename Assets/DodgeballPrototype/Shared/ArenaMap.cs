@@ -30,60 +30,88 @@ namespace DodgeballPrototype
     // The visible Unity arena and the independent socket server use the same collision geometry.
     public static class ArenaMap
     {
-        public const float PlayerRadius = .42f, PlayerHeight = 1.8f, BallRadius = .35f, HalfSize=24f;
+        public const float PlayerRadius = .42f, PlayerHeight = 1.8f, BallRadius = .35f;
+        // Arena v5 (2 vs 2): 48 m wide (x) by 64 m long (z)..
+        public const float HalfX = 24f, HalfZ = 32f;
         // Feet may climb this much without jumping. Anything taller is a wall for walking.
         public const float StepHeight = .5f;
-        // Arena v4 (ArtSource/MapDesign/arena-v4-measured.png), built from the movement numbers:
+        // Arena v5 (Figma "Arena Map v5 - 2v2"), built from the movement numbers:
         //   walk 8 m/s, roll 6.4 m, jump apex 1.39 m -> a jump lands on tops up to 1.85 m.
         //   Half walls are 1.4 m: above the lock-on line (hand 1.35 m -> chest 1.05 m) yet jumpable.
-        //   High ground is 2.4 m: out of jump reach, so only the ramps lead up. Walls are 2.6 m+.
-        // Mirror-symmetric north/south, so both teams get the same map. West = container yard
-        // (short sightlines), east = open fountain plaza (long sightlines), centre = raised bridge.
+        //   High ground is 2.4 m: out of jump reach from the floor, so ramps lead up. Walls are 2.6 m+.
+        //   Spawn to spawn 59 m (7.4 s walk), spawn to bridge 29 m: four players never meet in the first seconds.
+        // Mirror-symmetric north/south, so both teams get the same map. West = container yard and market lane
+        // (short sightlines), east = fountain plaza with tiered seats (long sightlines), centre = raised bridge.
         // Box names pick the Blender kit model the client draws (ArenaView.Kit).
         // platform=true: people stand on it and a ball may rest on it; false: a ball rolls off.
         static ArenaBox B(string name,float x,float z,float sx,float sz,float h,bool platform)
         {return new ArenaBox(name,new V3(x,h*.5f,z),new V3(sx,h,sz),platform);}
-        public static readonly ArenaBox[] Boxes = {
-            new ArenaBox("North boundary", new V3(0, 2, HalfSize), new V3(HalfSize*2+1, 4, 1)),
-            new ArenaBox("South boundary", new V3(0, 2, -HalfSize), new V3(HalfSize*2+1, 4, 1)),
-            new ArenaBox("West boundary", new V3(-HalfSize, 2, 0), new V3(1, 4, HalfSize*2-1)),
-            new ArenaBox("East boundary", new V3(HalfSize, 2, 0), new V3(1, 4, HalfSize*2-1)),
-            // Team bases: spawn on a 0.9 m balcony, one walkable step down, half walls in front.
-            B("South base balcony",0,-21.5f,12,4,.9f,true),   B("North base balcony",0,21.5f,12,4,.9f,true),
-            B("South base step",0,-18.75f,4,1.5f,.45f,true),  B("North base step",0,18.75f,4,1.5f,.45f,true),
-            B("South base half wall W",-6,-16.5f,4,1,1.4f,true), B("South base half wall E",6,-16.5f,4,1,1.4f,true),
-            B("North base half wall W",-6,16.5f,4,1,1.4f,true),  B("North base half wall E",6,16.5f,4,1,1.4f,true),
-            B("South base side wall W",-14,-19,1,5,2.6f,false), B("South base side wall E",14,-19,1,5,2.6f,false),
-            B("North base side wall W",-14,19,1,5,2.6f,false),  B("North base side wall E",14,19,1,5,2.6f,false),
-            // Centre: an 18 m bridge (2.4 m) you cannot walk under; ramps face each team.
-            B("Center bridge",0,0,18,4,2.4f,true),
-            B("South mid half wall W",-5,-7,3,1,1.4f,true), B("South mid half wall E",5,-7,3,1,1.4f,true),
-            B("North mid half wall W",-5,7,3,1,1.4f,true),  B("North mid half wall E",5,7,3,1,1.4f,true),
-            // West: container yard. 2.6 m containers make alleys (narrowest 1.8 m); crates block lock-on.
-            B("South container A",-18.5f,-6,6,2.4f,2.6f,false),  B("North container A",-18.5f,6,6,2.4f,2.6f,false),
-            B("South container B",-12.5f,-10.5f,2.4f,6,2.6f,false), B("North container B",-12.5f,10.5f,2.4f,6,2.6f,false),
-            B("South container C",-18.5f,-12.5f,6,2.4f,2.6f,false), B("North container C",-18.5f,12.5f,6,2.4f,2.6f,false),
-            B("South crate",-18.5f,-9.25f,1.4f,1.4f,1.4f,true), B("North crate",-18.5f,9.25f,1.4f,1.4f,1.4f,true),
-            B("Yard crate step low",-11,0,2,2.4f,.45f,true), B("Yard crate step high",-13,0,2,2.4f,.9f,true),
-            B("Yard lookout deck",-17,0,6,4,1.35f,true),
-            // East: open fountain plaza. The 1 m rim does not stop lock-on; the 3 m statue does.
-            B("Fountain rim S",17,-3,6,.8f,1,true), B("Fountain rim N",17,3,6,.8f,1,true),
-            B("Fountain rim W",14.4f,0,.8f,5.2f,1,true), B("Fountain rim E",19.6f,0,.8f,5.2f,1,true),
-            B("Fountain statue",17,0,1.4f,1.4f,3,false),
-            B("South lamp post",13,-10,.8f,.8f,4,false), B("North lamp post",13,10,.8f,.8f,4,false),
-            B("South bench",20,-11.5f,3,1,.45f,true), B("North bench",20,11.5f,3,1,.45f,true)
-        };
+        // The same box on both halves: "South ..." at -z and "North ..." at +z.
+        static ArenaBox[] Pair(string name,float x,float z,float sx,float sz,float h,bool platform)
+        {return new[]{B("South "+name,x,-z,sx,sz,h,platform),B("North "+name,x,z,sx,sz,h,platform)};}
+        public static readonly ArenaBox[] Boxes = Build();
+        static ArenaBox[] Build()
+        {
+            var list=new System.Collections.Generic.List<ArenaBox>{
+                new ArenaBox("North boundary", new V3(0, 2, HalfZ), new V3(HalfX*2+1, 4, 1)),
+                new ArenaBox("South boundary", new V3(0, 2, -HalfZ), new V3(HalfX*2+1, 4, 1)),
+                new ArenaBox("West boundary", new V3(-HalfX, 2, 0), new V3(1, 4, HalfZ*2-1)),
+                new ArenaBox("East boundary", new V3(HalfX, 2, 0), new V3(1, 4, HalfZ*2-1)),
+                // Centre: an 18 m bridge (2.4 m) you cannot walk under; ramps face each team.
+                B("Center bridge",0,0,18,4,2.4f,true),
+                // West yard: a 5.2 m double container against the wall, the lookout deck and its steps.
+                B("Yard double container",-22,0,3,7,5.2f,false),
+                B("Yard lookout deck",-17,0,4,5,1.35f,true),
+                B("Yard lookout step",-14.2f,0,1.6f,3,.9f,true),
+                B("Yard lookout low step",-12.7f,0,1.4f,3,.45f,true),
+                // East plaza: the 1 m rim does not stop lock-on; the 2.6 m statue does.
+                B("Fountain rim N",17,3.5f,8,1,1,true), B("Fountain rim S",17,-3.5f,8,1,1,true),
+                B("Fountain rim W",13.5f,0,1,6,1,true), B("Fountain rim E",20.5f,0,1,6,1,true),
+                B("Fountain statue",17,0,1.6f,1.6f,2.6f,false)
+            };
+            void Add(ArenaBox[] pair){list.AddRange(pair);}
+            // Team bases: two spawns on a 0.9 m balcony, a walkable step, half walls, pillars and a watch tower.
+            Add(Pair("base balcony",0,29.25f,16,4.5f,.9f,true));
+            Add(Pair("base step",0,26.4f,6,1.2f,.45f,true));
+            Add(Pair("base half wall W",-9,24.5f,4,1,1.4f,true)); Add(Pair("base half wall E",9,24.5f,4,1,1.4f,true));
+            Add(Pair("base pillar W",-13,29,1,4,2.6f,false)); Add(Pair("base pillar E",13,29,1,4,2.6f,false));
+            Add(Pair("watch tower W",-19.5f,28.5f,5,4,2.4f,true)); Add(Pair("watch tower E",19.5f,28.5f,5,4,2.4f,true));
+            // Mid field: half walls beside the ramps, a planter and two trees.
+            Add(Pair("mid half wall W",-6,10,4,1,1.4f,true)); Add(Pair("mid half wall E",6,10,4,1,1.4f,true));
+            Add(Pair("planter",0,15,3,3,1,true));
+            Add(Pair("tree W",-5,16,.8f,.8f,2.6f,false)); Add(Pair("tree E",5,16,.8f,.8f,2.6f,false));
+            // West: containers, market stalls, a crate staircase (0.45 / 0.9 / 1.35) and a crane leg.
+            Add(Pair("container A",-19.5f,6,6,2.5f,2.6f,false)); Add(Pair("container B",-13.5f,8,2.5f,5,2.6f,false));
+            Add(Pair("market stall",-19,16,4,2.5f,2.6f,false)); Add(Pair("market kiosk",-13,14,3,2,2.6f,false));
+            Add(Pair("crate stair low",-12,20,1.5f,1.5f,.45f,true)); Add(Pair("crate stair mid",-10.5f,20,1.5f,1.5f,.9f,true));
+            Add(Pair("crate stair high",-9,20,1.5f,1.5f,1.35f,true));
+            Add(Pair("crane leg",-23,11,1,1,2.6f,false));
+            // East: lamps, a kiosk, a hedge and tiered seats (0.45 / 0.9 / 1.35).
+            Add(Pair("lamp post W",12,7.5f,.6f,.6f,2.6f,false)); Add(Pair("lamp post E",22,7.5f,.6f,.6f,2.6f,false));
+            Add(Pair("plaza kiosk",20,13,3,3,2.6f,false));
+            Add(Pair("hedge",15,18,6,1,1,true));
+            Add(Pair("seat tier low",14,21,6,1.5f,.45f,true)); Add(Pair("seat tier mid",14,22.5f,6,1.5f,.9f,true));
+            Add(Pair("seat tier high",14,24,6,1.5f,1.35f,true));
+            return list.ToArray();
+        }
         public static readonly ArenaRamp[] Ramps = {
             new ArenaRamp("South bridge ramp",0,-9,-2,4,2.4f),
-            new ArenaRamp("North bridge ramp",0,9,2,4,2.4f)
+            new ArenaRamp("North bridge ramp",0,9,2,4,2.4f),
+            // Watch towers: a ramp on the side facing the centre.
+            new ArenaRamp("South tower ramp W",-19.5f,-21.5f,-26.5f,3,2.4f), new ArenaRamp("South tower ramp E",19.5f,-21.5f,-26.5f,3,2.4f),
+            new ArenaRamp("North tower ramp W",-19.5f,21.5f,26.5f,3,2.4f), new ArenaRamp("North tower ramp E",19.5f,21.5f,26.5f,3,2.4f)
         };
         public static readonly V3[] BallSpawns = {
-            new V3(0,2.4f+BallRadius+.05f,.6f), new V3(-17,1.35f+BallRadius+.05f,.8f), new V3(21.5f,BallRadius+.05f,0),
-            new V3(-20.5f,BallRadius+.05f,-9.25f), new V3(-20.5f,BallRadius+.05f,9.25f),
-            new V3(12,BallRadius+.05f,-5), new V3(12,BallRadius+.05f,5)
+            new V3(0,2.4f+BallRadius+.05f,.6f), new V3(-17,1.35f+BallRadius+.05f,.8f), new V3(22.5f,BallRadius+.05f,0),
+            new V3(-9,BallRadius+.05f,-13), new V3(-9,BallRadius+.05f,13),
+            new V3(9,BallRadius+.05f,-13), new V3(9,BallRadius+.05f,13)
         };
-        // Each team starts on its own balcony (0.9 m), facing the centre.
-        public static V3 Spawn(int id) { return new V3(0, .9f, id == 1 ? -21.5f : 21.5f); }
+        // Each team starts on its own balcony (0.9 m), facing the centre. Two players stand 6 m apart.
+        public static V3 Spawn(int team,int slot=0,int teamSize=1)
+        {
+            float x=teamSize<=1?0:slot==0?-3:3;
+            return new V3(x,.9f,team==1?-29.5f:29.5f);
+        }
 
         public static bool SegmentBox(V3 from, V3 to, V3 min, V3 max, out float t)
         {

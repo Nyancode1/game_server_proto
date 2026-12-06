@@ -52,6 +52,7 @@ namespace DodgeballPrototype
             var w=game.World;
             if(w==null){last.Clear();primed=false;return;}
             if(!primed){Remember(w);primed=true;return;}
+            bool winPlayed=false;
             foreach(var p in w.players)
             {
                 if(!last.TryGetValue(p.id,out PlayerState o))continue;
@@ -63,12 +64,13 @@ namespace DodgeballPrototype
                 if(p.catchSuccessCount>o.catchSuccessCount)Play("catch",v,1,p.position);
                 if(p.punchHitCount>o.punchHitCount)Play("punch",v,1,p.position);
                 if(p.hp<o.hp)Play("hit",mine?1:.9f,mine?.92f:1,p.position);
-                if(p.wins>o.wins)Play("win",.8f,1);
+                // Both teammates gain a win together: play the sting once.
+                if(p.wins>o.wins&&!winPlayed){Play("win",.8f,1);winPlayed=true;}
             }
             if(w.fieldId!=lastField&&lastField>=0)Play("gravity",.8f,1);
-            if(w.explosionId!=lastExplosion&&lastExplosion>=0)Play("explode",.9f,1,w.ball.position);
+            if(w.explosionId!=lastExplosion&&lastExplosion>=0)Play("explode",.9f,1,w.explosionPosition);
             if(w.shockId!=lastShock&&lastShock>=0)Play("explode",.6f,1.55f,w.shockPosition);
-            if(w.bounceId!=lastBounce&&lastBounce>=0)Play("punch",Mathf.Clamp(w.bounceSpeed/14,.15f,.6f),1.45f,w.ball.position);
+            if(w.bounceId!=lastBounce&&lastBounce>=0)Play("punch",Mathf.Clamp(w.bounceSpeed/14,.15f,.6f),1.45f,w.bouncePosition);
             int count=w.phase=="countdown"?Mathf.CeilToInt(w.phaseLeft):-1;
             if(count>0&&count!=lastCountdown)Play("beep",.75f,1);
             lastCountdown=count;

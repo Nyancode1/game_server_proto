@@ -53,17 +53,24 @@ namespace DodgeballPrototype
         readonly Dictionary<int, InputCommand> inputs = new Dictionary<int, InputCommand>();
         readonly Dictionary<int, float> lastInput = new Dictionary<int, float>();
         readonly Random random;
-        public GameSimulation(int seed = 0) { random = seed == 0 ? new Random() : new Random(seed); SpawnBall(); }
+        public GameSimulation(int seed = 0) { random = seed == 0 ? new Random() : new Random(seed); SpawnBall(State.ball); }
+        // 2 vs 2: up to four players, two per team.
+        public const int MaxPlayers = 4, TeamSize = 2, MaxChat = 6;
         public PlayerState Player(int id) { return Array.Find(State.players, p => p.id == id); }
-        public void AddPlayer(int id, string name)
+        public int TeamCount(int team) { int n=0; foreach(var p in State.players) if(p.team==team) n++; return n; }
+        static bool Enemies(PlayerState a,PlayerState b) { return a!=null&&b!=null&&a.team!=b.team; }
+        // Joining is only possible in the room lobby, never in the middle of a match.
+        public bool AddPlayer(int id, string name)
         {
-            if(Player(id)!=null || State.players.Length>=2) return;
+            if(Player(id)!=null || State.players.Length>=MaxPlayers || State.phase!="waiting") return false;
+            int team=TeamCount(1)<=TeamCount(2)?1:2;
             var list=new List<PlayerState>(State.players);
-            list.Add(new PlayerState {id=id,name=CleanName(name),position=ArenaMap.Spawn(id),yaw=id==1?0:180});
+            list.Add(new PlayerState {id=id,team=team,name=CleanName(name),position=ArenaMap.Spawn(team,TeamCount(team),TeamSize),yaw=team==1?0:180});
             list.Sort((a,b)=>a.id.CompareTo(b.id)); State.players=list.ToArray();
             inputs[id]=new InputCommand(); lastInput[id]=State.time;
+            if(State.hostId==0||Player(State.hostId)==null) State.hostId=id;
             Say(CleanName(name)+" JOINED");
-            if(State.players.Length==2) ResetMatch();
+            return true;
         }
         public static string CleanName(string name)
         {
@@ -74,10 +81,77 @@ namespace DodgeballPrototype
         }
         public void RemovePlayer(int id)
         {
+            var gone=Player(id);if(gone==null)return;
             State.players=Array.FindAll(State.players,p=>p.id!=id); inputs.Remove(id); lastInput.Remove(id);
-            State.phase="waiting"; State.phaseLeft=0; State.roundTime=0;
-            foreach(var p in State.players) {p.wins=0;p.hp=2;p.charging=false;p.charge=0;}
-            SpawnBall(); Say("OPPONENT LEFT / WAITING FOR PLAYER");
+            if(State.hostId==id) State.hostId=State.players.Length>0?State.players[0].id:0;
+            foreach(var b in Balls()) {if(b.mode=="held"&&b.owner==id)DropBall(b);if(b.thrower==id)b.thrower=0;}
+            if(State.phase=="waiting") {Say(gone.name+" LEFT");return;}
+            if(TeamCount(gone.team)==0)
+            {
+                // A whole team left: the match is over, everyone goes back to the room lobby.
+                BackToLobby(); Say(gone.name+" LEFT / BACK TO THE ROOM");
+                return;
+            }
+            Say(gone.name+" LEFT");
+            if(State.phase=="playing") CheckElimination(gone.team);
+        }
+        void BackToLobby()
+        {
+            State.phase="waiting"; State.phaseLeft=0; State.roundTime=0; State.winsA=State.winsB=0;
+            foreach(var p in State.players) {p.wins=0;p.hp=2;p.charging=false;p.charge=0;p.ready=false;}
+            SpawnBall(State.ball); State.ball2=new BallState{mode="off"};
+        }
+        // Room lobby commands. Returns the id of a player the host kicked (the server closes that socket), else 0.
+        public int LobbyCommand(int id,string command,int target,int value,string text)
+        {
+            var p=Player(id);if(p==null||command==null)return 0;
+            bool host=id==State.hostId,lobby=State.phase=="waiting";
+            var other=Player(target);
+            switch(command)
+            {
+                case "chat":
+                    string line=CleanChat(text);if(line.Length==0)return 0;
+                    var chat=new List<ChatLine>(State.chat){new ChatLine{id=++State.chatId,team=p.team,name=p.name,text=line}};
+                    if(chat.Count>MaxChat)chat.RemoveRange(0,chat.Count-MaxChat);
+                    State.chat=chat.ToArray();return 0;
+                case "ready": if(lobby)p.ready=value!=0;return 0;
+                case "team": if(lobby&&(value==1||value==2)&&value!=p.team&&TeamCount(value)<TeamSize){p.team=value;p.ready=false;}return 0;
+                case "move": if(lobby&&host&&other!=null&&(value==1||value==2)&&value!=other.team&&TeamCount(value)<TeamSize){other.team=value;other.ready=false;}return 0;
+                case "host": if(host&&other!=null&&other.id!=id){State.hostId=other.id;Say(other.name+" IS THE HOST");}return 0;
+                case "kick": if(lobby&&host&&other!=null&&other.id!=id){Say(other.name+" WAS KICKED");return other.id;}return 0;
+                case "shuffle": if(lobby&&host)Shuffle(false);return 0;
+                case "balance": if(lobby&&host)Shuffle(true);return 0;
+                case "balls": if(lobby&&host)State.ballCount=value>=2?2:1;return 0;
+                case "rounds": if(lobby&&host)State.roundsToWin=Math.Max(1,Math.Min(3,value));return 0;
+                case "ranked": if(lobby&&host)State.ranked=value!=0;return 0;
+                case "start": if(lobby&&host)StartMatch();return 0;
+            }
+            return 0;
+        }
+        // Random teams, or balanced by rank points (best, worse, worse, best -> A B B A).
+        void Shuffle(bool byRank)
+        {
+            var order=new List<PlayerState>(State.players);
+            if(byRank)order.Sort((a,b)=>b.rankPoints.CompareTo(a.rankPoints));
+            else for(int i=order.Count-1;i>0;i--){int j=random.Next(i+1);var t=order[i];order[i]=order[j];order[j]=t;}
+            int[] pattern={1,2,2,1};
+            for(int i=0;i<order.Count;i++){order[i].team=pattern[i%4];order[i].ready=false;}
+            Say(byRank?"TEAMS BALANCED BY RANK":"TEAMS SHUFFLED");
+        }
+        // The host starts once both teams have someone and every other player is ready (2 vs 1 and 1 vs 1 work too).
+        public bool StartMatch()
+        {
+            if(State.phase!="waiting")return false;
+            if(TeamCount(1)==0||TeamCount(2)==0){Say("BOTH TEAMS NEED A PLAYER");return false;}
+            foreach(var p in State.players)if(p.id!=State.hostId&&!p.ready){Say("WAITING FOR EVERYONE TO BE READY");return false;}
+            ResetMatch();return true;
+        }
+        public static string CleanChat(string text)
+        {
+            if(string.IsNullOrWhiteSpace(text))return "";
+            var b=new System.Text.StringBuilder();
+            foreach(char c in text)if(!char.IsControl(c)&&c!='<'&&c!='>')b.Append(c);
+            string r=b.ToString().Trim();return r.Length>60?r.Substring(0,60):r;
         }
         public bool Submit(int id, InputCommand command)
         {
@@ -99,7 +173,7 @@ namespace DodgeballPrototype
         public void Step(float dt = TickSeconds)
         {
             State.tick++;State.time+=dt;
-            if(State.players.Length<2) {State.phase="waiting";return;}
+            if(State.phase=="waiting"||State.players.Length==0) {State.phase="waiting";foreach(var input in inputs.Values) ClearEdges(input);return;}
             if(State.phase!="playing")
             {
                 State.phaseLeft-=dt;
@@ -107,12 +181,12 @@ namespace DodgeballPrototype
                 {
                     if(State.phase=="countdown") {State.phase="playing";Say("PLAY / FIND THE BALL");}
                     else if(State.phase=="roundOver") {State.round++;StartRound();}
-                    else if(State.phase=="matchOver") ResetMatch();
+                    else if(State.phase=="matchOver") {BackToLobby();Say("BACK TO THE ROOM");}
                 }
                 foreach(var input in inputs.Values) ClearEdges(input);
                 return;
             }
-            State.roundTime+=dt;State.ball.bomb=State.roundTime>=60;
+            State.roundTime+=dt;foreach(var ball in Balls())ball.bomb=State.roundTime>=60;
             foreach(PlayerState p in State.players)
             {
                 InputCommand input=inputs[p.id];
@@ -120,8 +194,11 @@ namespace DodgeballPrototype
                 {input.moveX=0;input.moveZ=0;input.charge=false;ClearEdges(input);}
                 TickPlayer(p,input,dt);ClearEdges(input);
             }
-            if(State.phase=="playing") TickBall(dt);
+            foreach(var ball in Balls()) if(State.phase=="playing") TickBall(ball,dt);
         }
+        // The balls in play: one, or two when the room plays with two balls.
+        public BallState[] Balls() {return State.ballCount>=2&&State.ball2!=null&&State.ball2.mode!="off"?new[]{State.ball,State.ball2}:new[]{State.ball};}
+        public BallState HeldBy(PlayerState p) {foreach(var b in Balls())if(b.mode=="held"&&b.owner==p.id)return b;return null;}
         static void ClearEdges(InputCommand i) {i.jump=i.dash=i.catchBall=i.throwBall=i.fake=i.punch=i.skill=i.cancel=false;}
         public static int HeatLevel(int rally) {int level=0;foreach(int step in HeatSteps)if(rally>=step)level++;return level;}
         public static float BallSpeed(BallState b) {return (14+14*b.power)*(1+HeatSpeedPerLevel*b.heat);}
@@ -195,14 +272,14 @@ namespace DodgeballPrototype
             V3 walk=canAct?move*(MoveSpeed(p.yaw,p.charging,move)*(p.dazeLeft>0?DazeSpeed:1)*dt):new V3();
             Locomote(p,walk,dt,canAct&&input.jump&&!wallLaunch);
             if(!canAct) {p.charging=false;p.charge=0;return;}
-            BallState b=State.ball;
-            bool holding=b.mode=="held"&&b.owner==p.id;
+            BallState b=HeldBy(p);
+            bool holding=b!=null;
             // Catch uses camera aim and its own timing window, including during a roll.
             if(input.catchBall&&!holding&&p.catchCooldown<=0)
             {
                 p.catchLeft=CatchSeconds;p.catchCooldown=CatchCooldownSeconds;p.catchCount++;
                 // Pressing E must be aimed at an existing incoming ball, not a blanket contact shield.
-                p.catchArmed=CanCatch(p,b);
+                p.catchArmed=false;foreach(var ball in Balls())p.catchArmed|=CanCatch(p,ball);
             }
             if(!holding)
             {
@@ -219,14 +296,28 @@ namespace DodgeballPrototype
             if(input.fake&&p.fakeLeft<=0)
             {p.fakeLeft=ThrowSeconds;p.feintCount++;Say(p.name+" / FEINT");return;}   // the charge survives a feint
             if(p.fakeLeft>0) return;
-            if(input.charge) {p.charging=true;p.charge=V3.Clamp(p.charge+dt/1.1f,0,1);}
+            if(input.charge)
+            {
+                // Lock-on is fixed when the charge starts: with four players the lock must not jump to whoever
+                // drifts nearer the screen centre. It only moves on if that rival goes down (or none was found yet).
+                bool starting=!p.charging;
+                p.charging=true;p.charge=V3.Clamp(p.charge+dt/1.1f,0,1);
+                var locked=Player(p.lockTarget);
+                if(starting||locked==null||locked.hp<=0||!Enemies(p,locked))p.lockTarget=FindTarget(p,input);
+            }
             if(input.throwBall)
             {
                 V3 dir=V3.Forward(p.yaw,p.pitch);
-                b.mode="flying";b.owner=0;b.thrower=p.id;b.target=FindTarget(p,input);
+                // The fixed lock still needs a clear line from the hand; otherwise pick again (or throw free).
+                var held=Player(p.lockTarget);
+                int lockOn=held!=null&&held.hp>0&&Enemies(p,held)&&ArenaMap.Clear(p.position+new V3(0,1.35f,0),held.position+new V3(0,1.05f,0))?held.id:FindTarget(p,input);
+                p.lockTarget=0;
+                b.mode="flying";b.owner=0;b.thrower=p.id;b.target=lockOn;
                 b.position=p.position+new V3(0,1.35f,0)+dir*.75f;
                 b.power=p.bonusLeft>0?1:p.charge;
-                if(State.rallyThrower!=0&&State.rallyThrower!=p.id)State.rally++;
+                // Rally heat counts throws that change sides: passing inside a team does not heat the ball.
+                var last=Player(State.rallyThrower);
+                if(State.rallyThrower!=0&&State.rallyThrower!=p.id&&(last==null||last.team!=p.team))State.rally++;
                 State.rallyThrower=p.id;b.heat=HeatLevel(State.rally);
                 b.velocity=dir*BallSpeed(b);
                 b.flightTime=0;b.pickupDelay=.4f;p.charging=false;p.charge=0;p.bonusLeft=0;
@@ -235,7 +326,7 @@ namespace DodgeballPrototype
                 // A hand overlapping cover cannot spawn a projectile on its other side.
                 V3 hand=p.position+new V3(0,1.35f,0);
                 if(ArenaMap.HitWall(hand,b.position,ArenaMap.BallRadius,out float hit))
-                {b.position=V3.Lerp(hand,b.position,Math.Max(0,hit-.06f));DropBall();}
+                {b.position=V3.Lerp(hand,b.position,Math.Max(0,hit-.06f));DropBall(b);}
                 Say(p.name+(b.target!=0?" / LOCKED THROW":" / FREE THROW"));
             }
             else if(!input.charge) {p.charging=false;p.charge=0;}
@@ -257,8 +348,14 @@ namespace DodgeballPrototype
         void Punch(PlayerState p)
         {
             p.punchLeft=PunchSeconds;p.punchCooldown=PunchCooldownSeconds;p.punchCount++;
-            BallState b=State.ball;
-            PlayerState victim=b.mode=="held"&&b.owner!=p.id?Player(b.owner):null;
+            // The nearest rival holding a ball. Teammates are never punched.
+            BallState b=null;PlayerState victim=null;float nearest=float.MaxValue;
+            foreach(var ball in Balls())
+            {
+                var holder=ball.mode=="held"?Player(ball.owner):null;
+                if(holder==null||!Enemies(p,holder))continue;
+                float d=Flat(holder.position-p.position);if(d<nearest){nearest=d;victim=holder;b=ball;}
+            }
             if(victim==null){Say(p.name+" / PUNCH");return;}
             V3 offset=victim.position-p.position;float vertical=Math.Abs(offset.y);offset.y=0;
             float distance=offset.Length;
@@ -283,45 +380,62 @@ namespace DodgeballPrototype
         {
             p.skillCooldown=FieldCooldownSeconds;p.skillCount++;
             State.fieldId++;State.fieldOwner=p.id;State.fieldPosition=p.position;State.fieldTime=State.time;State.fieldStole=false;
-            BallState b=State.ball;
-            bool justThrown=b.mode=="flying"&&b.thrower!=0&&b.thrower!=p.id&&b.flightTime<=FieldCoyoteSeconds+.0001f;
-            PlayerState holder=b.mode=="held"?Player(b.owner):justThrown?Player(b.thrower):null;
-            bool inRange=holder!=null&&holder.id!=p.id?Flat(holder.position-p.position)<=FieldRadius&&Math.Abs(holder.position.y-p.position.y)<3:
-                (b.mode=="ground"||b.mode=="falling")&&Flat(b.position-p.position)<=FieldRadius;
-            if(!inRange){Say(p.name+" / GRAVITY FIELD");return;}
+            // A rival's ball in range first (held, or thrown within the coyote time), else the nearest loose ball.
+            BallState b=null;PlayerState holder=null;float best=float.MaxValue;
+            foreach(var ball in Balls())
+            {
+                bool justThrown=ball.mode=="flying"&&ball.thrower!=0&&ball.thrower!=p.id&&ball.flightTime<=FieldCoyoteSeconds+.0001f;
+                var h=ball.mode=="held"?Player(ball.owner):justThrown?Player(ball.thrower):null;
+                if(h!=null&&Enemies(p,h)&&Flat(h.position-p.position)<=FieldRadius&&Math.Abs(h.position.y-p.position.y)<3)
+                {float d=Flat(h.position-p.position);if(holder==null||d<best){best=d;b=ball;holder=h;}}
+            }
+            if(holder==null)
+                foreach(var ball in Balls())
+                {
+                    if(ball.mode!="ground"&&ball.mode!="falling")continue;
+                    float d=Flat(ball.position-p.position);if(d<=FieldRadius&&d<best){best=d;b=ball;}
+                }
+            if(b==null){Say(p.name+" / GRAVITY FIELD");return;}
             if(holder!=null){holder.charging=false;holder.charge=0;holder.fakeLeft=0;State.fieldStole=true;}
-            b.mode="pulled";b.owner=0;b.thrower=0;b.target=0;b.velocity=new V3();b.holdLeft=0;
+            b.mode="pulled";b.owner=0;b.thrower=0;b.target=0;b.velocity=new V3();b.holdLeft=0;b.pullTo=p.position;
             Say(p.name+(State.fieldStole?" / GRAVITY FIELD STOLE THE BALL":" / GRAVITY FIELD PULLED THE BALL"));
         }
         int FindTarget(PlayerState p,InputCommand input)
         {
-            PlayerState target=Array.Find(State.players,x=>x.id!=p.id&&x.hp>0);
-            if(target==null)return 0;
+            // Lock-on picks the visible rival closest to the centre of the screen. Teammates are never locked.
             V3 f=V3.Forward(p.yaw,p.pitch),right=V3.Forward(p.yaw+90),up=V3.Cross(f,right);
             V3 origin=input.cameraPosition;
             if((origin-(p.position+new V3(0,1.5f,0))).Length>6.5f)
                 origin=p.position+new V3(0,1.5f,0)-f*4.2f+right*.65f;
-            V3 aim=target.position+new V3(0,1.05f,0),delta=aim-origin;
-            float depth=V3.Dot(delta,f),tan=(float)Math.Tan(40*Math.PI/180);
-            if(depth<=0 || Math.Abs(V3.Dot(delta,right))>depth*tan*input.aspect || Math.Abs(V3.Dot(delta,up))>depth*tan) return 0;
-            return ArenaMap.Clear(p.position+new V3(0,1.35f,0),aim)?target.id:0;
+            float tan=(float)Math.Tan(40*Math.PI/180),bestScore=float.MaxValue;int best=0;
+            foreach(var target in State.players)
+            {
+                if(target.hp<=0||!Enemies(p,target))continue;
+                V3 aim=target.position+new V3(0,1.05f,0),delta=aim-origin;
+                float depth=V3.Dot(delta,f);
+                if(depth<=0)continue;
+                float sx=Math.Abs(V3.Dot(delta,right))/(depth*tan*input.aspect),sy=Math.Abs(V3.Dot(delta,up))/(depth*tan);
+                if(sx>1||sy>1||!ArenaMap.Clear(p.position+new V3(0,1.35f,0),aim))continue;
+                float score=sx*sx+sy*sy;if(score<bestScore){bestScore=score;best=target.id;}
+            }
+            return best;
         }
-        void TickBall(float dt)
+        void TickBall(BallState b,float dt)
         {
-            BallState b=State.ball;b.pickupDelay=Math.Max(0,b.pickupDelay-dt);b.lockoutLeft=Math.Max(0,b.lockoutLeft-dt);
-            if(b.mode=="respawning") {b.respawnLeft-=dt;if(b.respawnLeft<=0)SpawnBall();return;}
+            b.pickupDelay=Math.Max(0,b.pickupDelay-dt);b.lockoutLeft=Math.Max(0,b.lockoutLeft-dt);
+            if(b.mode=="respawning") {b.respawnLeft-=dt;if(b.respawnLeft<=0)SpawnBall(b);return;}
             if(b.mode=="pulled")
             {
-                V3 spot=State.fieldPosition+new V3(0,1.25f,0),toSpot=spot-b.position;float left=toSpot.Length;
-                if(left<=PullSpeed*dt+.05f){b.position=spot;DropBall(new V3());b.pickupDelay=.1f;return;}
+                V3 spot=b.pullTo+new V3(0,1.25f,0),toSpot=spot-b.position;float left=toSpot.Length;
+                if(left<=PullSpeed*dt+.05f){b.position=spot;DropBall(b,new V3());b.pickupDelay=.1f;return;}
                 b.velocity=toSpot/left*PullSpeed;b.position=b.position+b.velocity*dt;return;
             }
             if(b.mode=="held")
             {
-                PlayerState p=Player(b.owner);if(p==null){SpawnBall();return;}
+                PlayerState p=Player(b.owner);if(p==null){SpawnBall(b);return;}
                 b.position=p.position+new V3(0,1.25f,0)+V3.Forward(p.yaw)*.7f;
                 b.holdLeft-=dt;
-                if(b.holdLeft<=0) ExplodeHeldBall(p);
+                if(b.holdLeft<=0) ExplodeHeldBall(p,b);
                 return;
             }
             if(b.mode=="ground")
@@ -330,8 +444,8 @@ namespace DodgeballPrototype
                 for(int i=0;i<State.players.Length;i++)
                 {
                     var p=State.players[(i+State.tick)%State.players.Length];
-                    if(p.hp>0&&p.stunLeft<=0&&b.pickupDelay<=0&&!(p.id==b.lockout&&b.lockoutLeft>0)&&(b.position-(p.position+new V3(0,.65f,0))).Length<1.25f)
-                    {GiveBall(p,false);break;}
+                    if(p.hp>0&&p.stunLeft<=0&&b.pickupDelay<=0&&!(p.id==b.lockout&&b.lockoutLeft>0)&&HeldBy(p)==null&&(b.position-(p.position+new V3(0,.65f,0))).Length<1.25f)
+                    {GiveBall(p,b,false);break;}
                 }
                 return;
             }
@@ -348,7 +462,7 @@ namespace DodgeballPrototype
                         slide=slide*Math.Max(0,side-.02f);
                         // A fast loose ball glances off a wall once more; a slow one just stops against it.
                         V3 flat=new V3(b.velocity.x,0,b.velocity.z);sideNormal.y=0;
-                        if(flat.Length>3&&sideNormal.Length>.5f){flat=Reflect(flat,sideNormal.Normalized)*WallBounce;b.velocity.x=flat.x;b.velocity.z=flat.z;Bounce(flat.Length);}
+                        if(flat.Length>3&&sideNormal.Length>.5f){flat=Reflect(flat,sideNormal.Normalized)*WallBounce;b.velocity.x=flat.x;b.velocity.z=flat.z;Bounce(b,flat.Length);}
                         else b.velocity.x=b.velocity.z=0;
                     }
                 }
@@ -357,7 +471,7 @@ namespace DodgeballPrototype
                 if(next.y<=floor&&b.bounces<2&&-b.velocity.y>MinFloorBounceSpeed)
                 {
                     // One small hop off the floor after an impact, then it settles.
-                    next.y=floor;Bounce(-b.velocity.y);b.velocity.y=-b.velocity.y*FloorBounce;b.velocity.x*=.7f;b.velocity.z*=.7f;b.bounces=2;
+                    next.y=floor;Bounce(b,-b.velocity.y);b.velocity.y=-b.velocity.y*FloorBounce;b.velocity.x*=.7f;b.velocity.z*=.7f;b.bounces=2;
                 }
                 else if(next.y<=floor)
                 {
@@ -367,7 +481,7 @@ namespace DodgeballPrototype
                     else{RollOff(ref next,top);b.velocity=new V3(0,0,0);}
                 }
                 b.position=next;
-                if(Math.Abs(next.x)>ArenaMap.HalfSize-.4f||Math.Abs(next.z)>ArenaMap.HalfSize-.4f||next.y < -3) SpawnBall();
+                if(Math.Abs(next.x)>ArenaMap.HalfX-.4f||Math.Abs(next.z)>ArenaMap.HalfZ-.4f||next.y < -3) SpawnBall(b);
                 return;
             }
             if(b.mode!="flying")return;
@@ -407,10 +521,12 @@ namespace DodgeballPrototype
             }
             bool wall=ArenaMap.HitWall(b.position,destination,ArenaMap.BallRadius,out float wallTime,out V3 wallNormal);
             V3 incoming=destination-b.position;incoming=incoming.Length>.00001f?incoming.Normalized*Math.Max(b.velocity.Length,4):b.velocity;
-            PlayerState hitPlayer=null;float contact=wall?wallTime:2;
+            PlayerState hitPlayer=null,throwerState=Player(b.thrower);float contact=wall?wallTime:2;
             foreach(var p in State.players)
             {
-                if(p.id==b.thrower||p.hp<=0||p.invulnerableLeft>0)continue;
+                bool teammate=throwerState!=null&&!Enemies(throwerState,p);
+                // A teammate is never hurt: the ball reaching them is a pass, even while they are still invulnerable.
+                if(p.id==b.thrower||p.hp<=0||(p.invulnerableLeft>0&&!teammate))continue;
                 for(int h=0;h<3;h++)
                     if(SegmentSphere(b.position,destination,p.position+new V3(0,.42f+h*.48f,0),.42f+ArenaMap.BallRadius,out float hit)&&hit<contact)
                     {contact=hit;hitPlayer=p;}
@@ -418,18 +534,22 @@ namespace DodgeballPrototype
             if(hitPlayer!=null)
             {
                 b.position=V3.Lerp(b.position,destination,contact);
-                if(hitPlayer.catchLeft>0&&hitPlayer.catchArmed&&CanCatch(hitPlayer,b)) GiveBall(hitPlayer,true);
+                bool pass=throwerState!=null&&!Enemies(throwerState,hitPlayer);
+                if(pass&&HeldBy(hitPlayer)==null)
+                {throwerState.passCount++;GiveBall(hitPlayer,b,false);Say(throwerState.name+" / PASS TO "+hitPlayer.name);}
+                else if(pass)DropBall(b);   // the teammate already holds the other ball
+                else if(hitPlayer.catchLeft>0&&hitPlayer.catchArmed&&CanCatch(hitPlayer,b)) GiveBall(hitPlayer,b,true);
                 else
                 {
-                    Damage(hitPlayer,"HIT");
-                    PlayerState thrower=Player(b.thrower);
+                    PlayerState thrower=throwerState;
+                    Damage(hitPlayer,"HIT",thrower);
                     // Split the impact into "straight at the body" and "sideways along the curve". A curved ball keeps
                     // most of its sideways motion and glances off that way; a straight throw pops back a little.
                     V3 straight=b.curveInitialized?hitPlayer.position-b.curveStart:incoming;straight.y=0;
                     straight=straight.Length>.01f?straight.Normalized:new V3(0,0,1);
                     V3 flat=new V3(incoming.x,0,incoming.z);float along=V3.Dot(flat,straight);
                     V3 side=flat-straight*along;
-                    DropBall(side*GlanceKeep-straight*(Math.Max(0,along)*PlayerBounce*.6f)+new V3(0,2.5f,0));
+                    DropBall(b,side*GlanceKeep-straight*(Math.Max(0,along)*PlayerBounce*.6f)+new V3(0,2.5f,0));
                     if(thrower!=null&&Flat(thrower.position-hitPlayer.position)<=ShockRange)Shockwave(b.position,flat,hitPlayer,thrower);
                 }
             }
@@ -437,10 +557,10 @@ namespace DodgeballPrototype
             {
                 b.position=V3.Lerp(b.position,destination,Math.Max(0,wallTime-.035f));
                 V3 rebound=Reflect(incoming,wallNormal)*WallBounce;
-                DropBall(rebound+new V3(0,1f,0));
+                DropBall(b,rebound+new V3(0,1f,0));
                 if(wallNormal.y<.7f)Say("WALL BLOCK / BALL IS LOOSE");
             }
-            else {b.position=destination;if(b.flightTime>5||b.position.y>18||Math.Abs(b.position.x)>ArenaMap.HalfSize+1||Math.Abs(b.position.z)>ArenaMap.HalfSize+1)DropBall();}
+            else {b.position=destination;if(b.flightTime>5||b.position.y>18||Math.Abs(b.position.x)>ArenaMap.HalfX+1||Math.Abs(b.position.z)>ArenaMap.HalfZ+1)DropBall(b);}
         }
         public static bool CanCatch(PlayerState player,BallState ball)
         {
@@ -484,18 +604,18 @@ namespace DodgeballPrototype
         // Move a ball sitting on a wall top just past the nearest face that leads back into the court.
         static void RollOff(ref V3 p,ArenaBox box)
         {
-            V3 a=box.Min,b=box.Max;float r=ArenaMap.BallRadius+.05f,limit=ArenaMap.HalfSize-.6f,best=float.MaxValue;V3 chosen=p;
+            V3 a=box.Min,b=box.Max;float r=ArenaMap.BallRadius+.05f,best=float.MaxValue;V3 chosen=p;
             V3[] options={new V3(a.x-r,p.y,p.z),new V3(b.x+r,p.y,p.z),new V3(p.x,p.y,a.z-r),new V3(p.x,p.y,b.z+r)};
             foreach(V3 o in options)
             {
-                if(Math.Abs(o.x)>limit||Math.Abs(o.z)>limit)continue;
+                if(Math.Abs(o.x)>ArenaMap.HalfX-.6f||Math.Abs(o.z)>ArenaMap.HalfZ-.6f)continue;
                 float d=Flat(o-p);if(d<best){best=d;chosen=o;}
             }
             p=chosen;
         }
-        void GiveBall(PlayerState p,bool caught)
+        void GiveBall(PlayerState p,BallState b,bool caught)
         {
-            var b=State.ball;b.mode="held";b.owner=p.id;b.target=0;b.velocity=new V3();b.holdLeft=HoldSeconds;
+            b.mode="held";b.owner=p.id;b.target=0;b.velocity=new V3();b.holdLeft=HoldSeconds;
             p.catchLeft=0;p.catchArmed=false;p.charging=false;p.charge=0;
             if(caught){State.rally++;p.catchSuccessCount++;p.bonusLeft=1;p.catchCooldown=.25f;Say(p.name+" / PERFECT CATCH! COUNTER NOW");}
             else Say(p.name+" HAS THE BALL / "+HoldSeconds+" SECONDS");
@@ -508,7 +628,8 @@ namespace DodgeballPrototype
             foreach(var p in State.players)
             {
                 V3 away=p.position-at;away.y=0;float distance=away.Length;
-                if(p!=victim&&distance>ShockRadius)continue;
+                // Rivals near the impact and the thrower (recoil) are pushed; the thrower's teammates are not.
+                if(p!=victim&&(distance>ShockRadius||(p!=thrower&&!Enemies(p,thrower))))continue;
                 V3 direction=p==victim?travel:distance>.05f?away/distance:travel*-1;
                 float push=p==victim?ShockPush:ShockSelfPush*(1-.5f*distance/ShockRadius);
                 p.knockVelocity=direction*push;p.knockLeft=ShockSeconds;p.dashLeft=0;p.wallDashing=false;p.clingLeft=0;
@@ -518,59 +639,83 @@ namespace DodgeballPrototype
             Say(thrower.name+" / SHOCKWAVE!");
         }
         static V3 Reflect(V3 v,V3 n){return v-n*(2*V3.Dot(v,n));}
-        void Bounce(float speed){State.bounceId++;State.bounceSpeed=speed;}
-        void DropBall(){DropBall(new V3(0,1.3f,0));}
+        void Bounce(BallState b,float speed){State.bounceId++;State.bounceSpeed=speed;State.bouncePosition=b.position;}
+        void DropBall(BallState b){DropBall(b,new V3(0,1.3f,0));}
         // The ball becomes loose with this velocity. An impact speed above a walking pace counts as one bounce.
-        void DropBall(V3 velocity)
+        void DropBall(BallState b,V3 velocity)
         {
-            var b=State.ball;b.mode="falling";b.owner=0;b.target=0;b.velocity=velocity;b.pickupDelay=.5f;
-            b.bounces=velocity.Length>3?1:0;if(b.bounces>0)Bounce(velocity.Length);
-            foreach(var p in State.players){p.charging=false;p.charge=0;}
+            b.mode="falling";b.owner=0;b.target=0;b.velocity=velocity;b.pickupDelay=.5f;
+            b.bounces=velocity.Length>3?1:0;if(b.bounces>0)Bounce(b,velocity.Length);
+            // Whoever still holds the other ball keeps their charge.
+            foreach(var p in State.players)if(HeldBy(p)==null){p.charging=false;p.charge=0;}
         }
-        void ExplodeHeldBall(PlayerState holder)
+        void ExplodeHeldBall(PlayerState holder,BallState ball)
         {
             // Keep the event outside BallState: replacing the ball cannot lose the visual event.
-            var ball=State.ball;
             State.explosionId++;State.explosionOwner=holder.id;
             State.explosionPosition=ball.position;State.explosionTime=State.time;
             ball.mode="respawning";ball.owner=ball.target=ball.thrower=0;
             ball.holdLeft=ball.power=0;ball.velocity=new V3();ball.respawnLeft=BallRespawnSeconds;
             holder.charging=false;holder.charge=holder.fakeLeft=holder.throwLeft=holder.bonusLeft=0;
-            Damage(holder,"BALL EXPLODED");
+            Damage(holder,"BALL EXPLODED",null);
         }
-        void Damage(PlayerState p,string reason)
+        void Damage(PlayerState p,string reason,PlayerState attacker)
         {
             // No full stun on a hit: a short daze instead (slower, no roll), so the player can still scramble.
             p.hp=Math.Max(0,p.hp-1);p.invulnerableLeft=1.5f;p.dazeLeft=DazeSeconds;p.catchLeft=0;p.catchArmed=false;p.clingLeft=0;
             State.rally=State.rallyThrower=0;
+            if(attacker!=null&&Enemies(attacker,p)){attacker.hitCount++;if(p.hp==0)attacker.koCount++;}
             Say(p.name+" / "+reason);
             if(p.hp==0)
             {
-                var winner=Array.Find(State.players,x=>x.id!=p.id);
-                winner.wins++;State.phase=winner.wins>=2?"matchOver":"roundOver";
-                State.phaseLeft=winner.wins>=2?7:3;
-                Say(winner.name+(winner.wins>=2?" WINS THE MATCH":" WINS THE ROUND"));
+                // An eliminated player drops whatever they hold and watches the rest of the round.
+                var held=HeldBy(p);if(held!=null)DropBall(held);
+                p.charging=false;p.charge=0;p.dashLeft=0;p.clingLeft=0;
+                if(State.phase=="playing")CheckElimination(p.team);
             }
+        }
+        // A team with nobody left standing loses the round.
+        void CheckElimination(int team)
+        {
+            foreach(var x in State.players)if(x.team==team&&x.hp>0)return;
+            int winner=team==1?2:1;
+            if(winner==1)State.winsA++;else State.winsB++;
+            int wins=winner==1?State.winsA:State.winsB;
+            foreach(var x in State.players)x.wins=x.team==1?State.winsA:State.winsB;
+            bool over=wins>=State.roundsToWin;
+            State.phase=over?"matchOver":"roundOver";State.phaseLeft=over?7:3;
+            if(over){State.matchId++;State.winnerTeam=winner;}
+            Say((winner==1?"CYAN":"CORAL")+(over?" WINS THE MATCH":" WINS THE ROUND"));
         }
         void StartRound()
         {
             State.phase="countdown";State.phaseLeft=3;State.roundTime=0;
+            var slots=new Dictionary<int,int>();
             foreach(var p in State.players)
             {
-                p.position=ArenaMap.Spawn(p.id);p.hp=2;p.verticalSpeed=0;p.grounded=true;
-                p.yaw=p.id==1?0:180;p.pitch=0;p.dashLeft=p.dashCooldown=p.catchLeft=p.catchCooldown=p.stunLeft=0;
+                slots.TryGetValue(p.team,out int slot);slots[p.team]=slot+1;
+                p.position=ArenaMap.Spawn(p.team,slot,TeamCount(p.team));p.hp=2;p.verticalSpeed=0;p.grounded=true;
+                p.yaw=p.team==1?0:180;p.pitch=0;p.dashLeft=p.dashCooldown=p.catchLeft=p.catchCooldown=p.stunLeft=0;
                 p.charge=p.bonusLeft=p.fakeLeft=p.invulnerableLeft=p.throwLeft=0;p.charging=p.catchArmed=false;
                 p.punchLeft=p.punchCooldown=p.skillCooldown=0;
                 p.clingLeft=0;p.wallClings=0;p.wallDashing=p.throwCancelled=false;p.knockLeft=0;p.knockVelocity=new V3();p.dazeLeft=0;
                 inputs[p.id]=new InputCommand{yaw=p.yaw,sequence=p.ack};
             }
             State.rally=State.rallyThrower=0;
-            SpawnBall();Say("ROUND "+State.round+" / GET READY");
+            SpawnBall(State.ball);
+            if(State.ballCount>=2){State.ball2=new BallState();SpawnBall(State.ball2);}else State.ball2=new BallState{mode="off"};
+            Say("ROUND "+State.round+" / GET READY");
         }
-        void ResetMatch() {State.round=1;foreach(var p in State.players)p.wins=0;StartRound();}
-        void SpawnBall()
+        void ResetMatch() {State.round=1;State.winsA=State.winsB=0;foreach(var p in State.players){p.wins=0;p.ready=false;}StartRound();}
+        // Replace a ball with a fresh one on a spawn pad, away from the other ball when two are in play.
+        void SpawnBall(BallState b)
         {
-            State.ball=new BallState{position=ArenaMap.BallSpawns[random.Next(ArenaMap.BallSpawns.Length)],mode="ground",bomb=State.roundTime>=60};
+            V3 spot=ArenaMap.BallSpawns[random.Next(ArenaMap.BallSpawns.Length)];
+            BallState other=b==State.ball?State.ball2:State.ball;
+            if(other!=null&&other.mode!="off"&&State.ballCount>=2)
+                for(int tries=0;tries<8&&(spot-other.position).Length<10;tries++)spot=ArenaMap.BallSpawns[random.Next(ArenaMap.BallSpawns.Length)];
+            var fresh=new BallState{position=spot,mode="ground",bomb=State.roundTime>=60};
+            if(b==State.ball2)State.ball2=fresh;else State.ball=fresh;
         }
         void Say(string message){State.notice=message;State.eventId++;}
     }

@@ -99,10 +99,11 @@ namespace DodgeballPrototype
         // Rally heat colours: 1 gold, 2 red-hot, 3 blue-white.
         public static Color HeatColor(int heat)
         {return heat>=3?new Color(.35f,.78f,1f):heat==2?new Color(1,.26f,.08f):heat==1?new Color(1,.8f,.18f):new Color(1,.65f,.08f);}
-        public void Present(BallState ball,Transform grip,int heat=0)
+        // tint: the thrower's bought trail colour (look only); heat and bomb colours still win, they carry game information.
+        public void Present(BallState ball,Transform grip,int heat=0,Color? tint=null)
         {
             bool next=ball.mode=="flying";heldGrip=ball.mode=="held"?grip:null;lastOwner=ball.owner;
-            Color color=ball.bomb?ArenaView.Coral:heat>0?HeatColor(heat):Color.Lerp(new Color(1,.65f,.08f),new Color(1,.25f,.06f),ball.power);
+            Color color=ball.bomb?ArenaView.Coral:heat>0?HeatColor(heat):tint??Color.Lerp(new Color(1,.65f,.08f),new Color(1,.25f,.06f),ball.power);
             outer.colorGradient=Gradient(color,.65f+.1f*heat);core.colorGradient=Gradient(heat>=3?new Color(.9f,.97f,1f):new Color(1,.95f,.75f),1);
             outer.widthMultiplier=.55f*(1+.35f*heat);outer.time=.48f+.12f*heat;core.widthMultiplier=.14f*(1+.3f*heat);
             var main=sparks.main;main.startColor=color;

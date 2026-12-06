@@ -34,6 +34,14 @@ namespace DodgeballPrototype
             var fade=dust.colorOverLifetime;fade.enabled=true;var alpha=new Gradient();alpha.SetKeys(new[]{new GradientColorKey(color,0),new GradientColorKey(color,1)},new[]{new GradientAlphaKey(.7f,0),new GradientAlphaKey(0,1)});fade.color=alpha;
             var renderer=particles.GetComponent<ParticleSystemRenderer>();renderer.sharedMaterial=material;renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
         }
+        // Players can change team in the room lobby: recolour the ribbons and the dust.
+        public void Recolor(Color team)
+        {
+            color=Color.Lerp(team,Color.white,.55f);
+            foreach(var line in ribbons)
+            {var gradient=new Gradient();gradient.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(color,1)},new[]{new GradientAlphaKey(.8f,0),new GradientAlphaKey(0,1)});line.colorGradient=gradient;}
+            if(dust){var main=dust.main;main.startColor=color;}
+        }
         public void Present(PlayerState player)
         {
             bool active=player.dashLeft>0;

@@ -116,6 +116,7 @@ internal static class SimulationTests
             CheckRallyHeat();
             CheckBounce();
             CheckShockwave();
+            CheckTeams();
             Console.WriteLine("PASS: "+passed+" simulation checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
@@ -205,7 +206,7 @@ internal static class SimulationTests
     {
         foreach(int leadTicks in new[]{0,6})
         {
-            var g=Ready();var player=g.Player(2);player.position=new V3(6,0,-9);
+            var g=Ready();var player=g.Player(2);player.position=new V3(11,0,-5);
             if(leadTicks>0)
             {
                 g.Submit(2,new InputCommand{sequence=1,yaw=180,moveZ=-1,dash=true});
@@ -222,7 +223,7 @@ internal static class SimulationTests
         }
         foreach(bool facingBall in new[]{true,false})
         {
-            var g=Ready();var player=g.Player(2);player.position=new V3(6,0,-9);
+            var g=Ready();var player=g.Player(2);player.position=new V3(11,0,-5);
             g.State.ball=new BallState{mode="flying",thrower=1,position=player.position+new V3(0,1.05f,-1.05f),velocity=new V3(0,0,20)};
             // Roll away from the ball while the camera can still face it.
             g.Submit(2,new InputCommand{sequence=1,yaw=facingBall?180:0,moveZ=1,dash=true,catchBall=true});
@@ -230,7 +231,7 @@ internal static class SimulationTests
             Check(facingBall?g.State.ball.owner==2&&player.hp==2&&player.dashLeft>0:player.hp==1&&g.State.ball.owner!=2,
                 facingBall?"Backward roll catches using camera aim independently of roll direction":"Rolling does not bypass the forward catch cone");
         }
-        var game=Ready();var catcher=game.Player(2);catcher.position=new V3(6,0,-9);catcher.catchCooldown=.6f;
+        var game=Ready();var catcher=game.Player(2);catcher.position=new V3(11,0,-5);catcher.catchCooldown=.6f;
         game.State.ball=new BallState{mode="flying",thrower=1,position=catcher.position+new V3(0,1.05f,-2.5f),velocity=new V3(0,0,20)};
         game.Submit(2,new InputCommand{sequence=1,yaw=180,moveZ=-1,dash=true,catchBall=true});
         for(int i=0;i<8&&game.State.ball.mode=="flying";i++)game.Step();
@@ -317,7 +318,7 @@ internal static class SimulationTests
             for(int i=0;i<150;i++)g.Step();
             var ball=g.State.ball;
             ArenaMap.BallFloor(ball.position.x,ball.position.z,ball.position.y+.01f,out bool standable,out _);
-            Check(ball.mode=="ground"&&standable&&ball.position.y<box.Max.y&&Math.Abs(ball.position.x)<ArenaMap.HalfSize-.4f&&Math.Abs(ball.position.z)<ArenaMap.HalfSize-.4f,
+            Check(ball.mode=="ground"&&standable&&ball.position.y<box.Max.y&&Math.Abs(ball.position.x)<ArenaMap.HalfX-.4f&&Math.Abs(ball.position.z)<ArenaMap.HalfZ-.4f,
                 "Ball dropped on "+box.name+" ends on a surface players can reach (y="+ball.position.y+")");
         }
     }
@@ -347,7 +348,7 @@ internal static class SimulationTests
         int toward=0,away=0,left=0,right=0;
         for(int n=0;n<40;n++)
         {
-            var g=new GameSimulation(100+n);g.AddPlayer(1,"A");g.AddPlayer(2,"B");for(int i=0;i<182;i++)g.Step();
+            var g=new GameSimulation(100+n);g.AddPlayer(1,"A");g.AddPlayer(2,"B");g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);for(int i=0;i<182;i++)g.Step();
             var a=g.Player(1);var b=g.Player(2);a.position=new V3(11,0,-8);b.position=new V3(11,0,-6.5f);
             g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds};
             g.Submit(1,new InputCommand{sequence=1,yaw=0,punch=true});g.Step();
@@ -550,7 +551,7 @@ internal static class SimulationTests
         // Free ball into the east boundary (face x=23.5): it rebounds instead of dropping dead.
         var g=Ready();g.Player(1).position=new V3(-18,0,-18);g.Player(2).position=new V3(-18,0,18);
         int bounces=g.State.bounceId;
-        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(19,1.6f,-14),velocity=new V3(26,0,0)};
+        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(19,1.6f,-9.5f),velocity=new V3(26,0,0)};
         for(int i=0;i<20&&g.State.ball.mode=="flying";i++)g.Step();
         var ball=g.State.ball;
         Check(ball.mode=="falling"&&ball.velocity.x< -6&&g.State.bounceId==bounces+1,"A wall hit bounces the ball back (vx="+ball.velocity.x.ToString("0.0")+")");
@@ -579,7 +580,7 @@ internal static class SimulationTests
         Check(curveLocked&&b.hp==1&&glance.x< -4&&Math.Abs(glance.x)>Math.Abs(glance.z),"A curved hit glances off along the curve (v="+glance.x.ToString("0.0")+","+glance.z.ToString("0.0")+")");
         // A slow loose ball rolling into a wall just stops against it.
         g=Ready();g.Player(1).position=new V3(-18,0,-18);g.Player(2).position=new V3(-18,0,18);
-        g.State.ball=new BallState{mode="falling",position=new V3(22.6f,.4f,-14),velocity=new V3(2.5f,0,0),bounces=2};
+        g.State.ball=new BallState{mode="falling",position=new V3(22.6f,.4f,-9.5f),velocity=new V3(2.5f,0,0),bounces=2};
         for(int i=0;i<30;i++)g.Step();
         Check(g.State.ball.position.x<=23.5f-ArenaMap.BallRadius+.01f&&g.State.ball.position.x>22.5f,"A slow loose ball stops against a wall without bouncing");
     }
@@ -600,20 +601,94 @@ internal static class SimulationTests
         for(int i=0;i<6&&g.State.ball.mode=="flying";i++)g.Step();
         Check(b.hp==1&&g.State.shockId==shocks&&b.knockLeft==0,"A long-range hit makes no shockwave");
         // The blast cannot push a player through a wall (east boundary face x=23.5).
-        g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(19,0,-14);b.position=new V3(22,0,-14);
-        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(20.6f,1.05f,-14),velocity=new V3(25,0,0)};
+        g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(19,0,-9.5f);b.position=new V3(22,0,-9.5f);
+        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(20.6f,1.05f,-9.5f),velocity=new V3(25,0,0)};
         for(int i=0;i<60;i++)g.Step();
         Check(b.position.x<=23.5f-ArenaMap.PlayerRadius+.01f&&b.hp==1,"The blast stops at walls");
     }
-    static GameSimulation Ready(){var g=new GameSimulation(42);g.AddPlayer(1,"CYAN");g.AddPlayer(2,"CORAL");for(int i=0;i<182;i++)g.Step();return g;}
+    // 2 vs 2: room lobby, teams, passes to a teammate, team elimination and the two-ball option.
+    static GameSimulation Four(int balls=1)
+    {
+        var g=new GameSimulation(7);for(int id=1;id<=4;id++)g.AddPlayer(id,"P"+id);
+        g.LobbyCommand(1,"balls",0,balls,null);
+        for(int id=2;id<=4;id++)g.LobbyCommand(id,"ready",0,1,null);
+        g.LobbyCommand(1,"start",0,0,null);for(int i=0;i<182;i++)g.Step();return g;
+    }
+    static void CheckTeams()
+    {
+        var g=new GameSimulation(7);
+        for(int id=1;id<=4;id++)Check(g.AddPlayer(id,"P"+id),"Player "+id+" joins the room");
+        Check(!g.AddPlayer(5,"P5"),"A fifth player is refused");
+        Check(g.TeamCount(1)==2&&g.TeamCount(2)==2&&g.State.hostId==1,"Players fill both teams two by two; the first player hosts");
+        g.LobbyCommand(2,"start",0,0,null);Check(g.State.phase=="waiting","Only the host can start");
+        g.LobbyCommand(1,"start",0,0,null);Check(g.State.phase=="waiting","The match waits until everyone else is ready");
+        g.LobbyCommand(2,"team",0,1,null);Check(g.Player(2).team==2,"A full team takes nobody else");
+        g.LobbyCommand(1,"move",4,2,null);Check(g.Player(4).team==2&&g.TeamCount(2)==2,"The host cannot overfill a team");
+        g.LobbyCommand(1,"balance",0,0,null);Check(g.TeamCount(1)==2&&g.TeamCount(2)==2,"Balancing keeps two per team");
+        g.Player(1).rankPoints=900;g.Player(2).rankPoints=100;g.Player(3).rankPoints=500;g.Player(4).rankPoints=400;
+        g.LobbyCommand(1,"balance",0,0,null);
+        Check(g.Player(1).team==g.Player(2).team&&g.Player(3).team==g.Player(4).team&&g.Player(1).team!=g.Player(3).team,"Rank balance pairs the best with the weakest");
+        g.LobbyCommand(3,"chat",0,0,"  hello <b>team</b>  ");
+        Check(g.State.chat.Length==1&&g.State.chat[0].text=="hello bteam/b","Chat is trimmed and markup is stripped");
+        Check(g.LobbyCommand(3,"kick",4,0,null)==0&&g.LobbyCommand(1,"kick",4,0,null)==4,"Only the host can kick");
+        g.RemovePlayer(1);Check(g.State.hostId==2,"Host passes on when the host leaves");
+
+        g=Four();
+        Check(g.State.phase=="playing"&&g.Balls().Length==1,"A 2 vs 2 match starts with one ball");
+        Check(!g.AddPlayer(9,"LATE"),"Nobody joins in the middle of a match");
+        var a1=g.Player(1);PlayerState a2=null,b1=null,b2=null;
+        foreach(var p in g.State.players){if(p!=a1&&p.team==a1.team)a2=p;else if(p.team!=a1.team){if(b1==null)b1=p;else b2=p;}}
+        Check(a2!=null&&b1!=null&&b2!=null,"Two players on each team");
+        Check(Math.Abs(a1.position.x-a2.position.x)>5,"Teammates spawn apart");
+        // Pass: a free throw that reaches a teammate is caught by them, no damage.
+        a1.position=new V3(11,0,-12);a2.position=new V3(11,0,-6);b1.position=new V3(-18,0,20);b2.position=new V3(-16,0,20);
+        g.State.ball=new BallState{mode="flying",thrower=a1.id,position=new V3(11,1.1f,-11),velocity=new V3(0,0,20)};
+        for(int i=0;i<30&&g.State.ball.mode=="flying";i++)g.Step();
+        Check(g.State.ball.mode=="held"&&g.State.ball.owner==a2.id&&a2.hp==2&&a1.passCount==1,"Hitting a teammate passes the ball");
+        // Lock-on ignores the teammate standing in front and picks the rival.
+        a1.position=new V3(11,0,-12);a2.position=new V3(11,0,-9);b1.position=new V3(11,0,-4);
+        g.State.ball=new BallState{mode="held",owner=a1.id,holdLeft=5};
+        g.Submit(a1.id,new InputCommand{sequence=50,yaw=0,throwBall=true,cameraPosition=new V3(11,1.6f,-15)});g.Step();
+        Check(g.State.ball.target==b1.id,"Lock-on never picks a teammate");
+        // Lock-on is fixed when the charge starts: a rival who drifts into the screen centre does not steal it.
+        a1.position=new V3(11,0,-12);b1.position=new V3(11,0,-4);b2.position=new V3(15,0,-4);
+        g.State.ball=new BallState{mode="held",owner=a1.id,holdLeft=5};
+        g.Submit(a1.id,new InputCommand{sequence=60,yaw=0,charge=true,cameraPosition=new V3(11,1.6f,-15)});g.Step();
+        Check(a1.charging&&a1.lockTarget==b1.id,"Charging fixes the lock on the rival in the centre");
+        b1.position=new V3(14,0,-4);b2.position=new V3(11,0,-4);
+        g.Submit(a1.id,new InputCommand{sequence=61,yaw=0,charge=true,cameraPosition=new V3(11,1.6f,-15)});g.Step();
+        g.Submit(a1.id,new InputCommand{sequence=62,yaw=0,throwBall=true,cameraPosition=new V3(11,1.6f,-15)});g.Step();
+        Check(g.State.ball.target==b1.id&&a1.lockTarget==0,"The throw goes to the fixed lock, not the new centre");
+        // One rival out: the round goes on until the whole team is out.
+        g.State.ball=new BallState{mode="ground",position=new V3(-20,.4f,-20)};
+        b1.hp=1;b1.invulnerableLeft=0;b1.position=new V3(11,0,-4);a1.position=new V3(11,0,-12);
+        g.State.ball=new BallState{mode="flying",thrower=a1.id,position=new V3(11,1.1f,-6),velocity=new V3(0,0,25)};
+        for(int i=0;i<20&&g.State.ball.mode=="flying";i++)g.Step();
+        Check(b1.hp==0&&g.State.phase=="playing"&&a1.koCount==1&&a1.hitCount==1,"One rival out does not end the round");
+        b2.hp=1;b2.invulnerableLeft=0;b2.position=new V3(11,0,4);a1.position=new V3(11,0,-3);a1.invulnerableLeft=1;
+        g.State.ball=new BallState{mode="flying",thrower=a1.id,position=new V3(11,1.1f,2),velocity=new V3(0,0,25)};
+        for(int i=0;i<20&&g.State.ball.mode=="flying";i++)g.Step();
+        Check(g.State.phase=="roundOver"&&(a1.team==1?g.State.winsA:g.State.winsB)==1&&a2.wins==1,"Knocking out the whole team wins the round for both teammates");
+        // A whole team leaving sends the room back to the lobby.
+        g.RemovePlayer(b1.id);g.RemovePlayer(b2.id);Check(g.State.phase=="waiting","The room goes back to the lobby when a team is empty");
+
+        g=Four(2);
+        Check(g.Balls().Length==2&&g.State.ball2.mode=="ground"&&(g.State.ball.position-g.State.ball2.position).Length>1,"Two-ball rooms spawn a second ball elsewhere");
+        a1=g.State.players[0];
+        g.State.ball=new BallState{mode="held",owner=a1.id,holdLeft=5};
+        g.State.ball2=new BallState{mode="ground",position=a1.position+new V3(0,.4f,0)};
+        for(int i=0;i<5;i++)g.Step();
+        Check(g.State.ball2.mode=="ground","A player holds one ball at a time");
+    }
+    static GameSimulation Ready(){var g=new GameSimulation(42);g.AddPlayer(1,"CYAN");g.AddPlayer(2,"CORAL");g.LobbyCommand(2,"ready",0,1,null);g.LobbyCommand(1,"start",0,0,null);for(int i=0;i<182;i++)g.Step();return g;}
     // The v4 map is built on these movement facts (ArtSource/MapDesign/arena-v4-measured.png).
     static void CheckDesignRules()
     {
         // Jump reach: a running jump lands on a 1.4 m half wall but never on the 2.4 m bridge.
         bool onHalfWall=false;
-        for(float start=-12;start<-8;start+=.1f)
+        for(float start=-15;start<-11;start+=.1f)
         {
-            var p=new PlayerState{position=new V3(-5,0,start),grounded=true};
+            var p=new PlayerState{position=new V3(-6,0,start),grounded=true};
             for(int i=0;i<60&&!onHalfWall;i++){ArenaMap.Move(p,new V3(0,0,8f/60),1f/60,i==0);onHalfWall=p.grounded&&Math.Abs(p.position.y-1.4f)<.01f;}
             if(onHalfWall)break;
         }
@@ -626,9 +701,9 @@ internal static class SimulationTests
         }
         Check(highest<.01f,"No jump reaches the 2.4 m bridge: only the ramps lead up (highest landing="+highest+")");
         // Lock-on: the throw line runs from hand 1.35 m to chest 1.05 m, so a 1.4 m half wall breaks it.
-        var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(-5,0,-9);b.position=new V3(-5,0,-4.5f);
+        var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(-6,0,-12);b.position=new V3(-6,0,-7.5f);
         g.State.ball=new BallState{mode="held",owner=1,holdLeft=5};
-        g.Submit(1,new InputCommand{sequence=1,yaw=0,throwBall=true,cameraPosition=new V3(-4.4f,1.75f,-13.2f)});g.Step();
+        g.Submit(1,new InputCommand{sequence=1,yaw=0,throwBall=true,cameraPosition=new V3(-5.4f,1.75f,-16.2f)});g.Step();
         Check(g.State.ball.target==0,"A 1.4 m half wall blocks lock-on");
         V3 spawnA=ArenaMap.Spawn(1),spawnB=ArenaMap.Spawn(2);
         Check(!ArenaMap.Clear(spawnA+new V3(0,1.35f,0),spawnB+new V3(0,1.05f,0))&&!ArenaMap.Clear(spawnB+new V3(0,1.35f,0),spawnA+new V3(0,1.05f,0)),"The two spawns cannot see each other");
@@ -657,9 +732,13 @@ internal static class NetworkSmokeTest
             await Send(first,new Packet{type="hello",name="TEST A"});await Send(second,new Packet{type="hello",name="TEST B"});
             Packet a=await Read(first,stop.Token),b=await Read(second,stop.Token);
             if(a.localId==b.localId||a.world.players.Length!=2||b.world.players.Length!=2)throw new Exception("Two clients were not assigned distinct players");
-            await third.ConnectAsync(IPAddress.Loopback,port);Packet rejected=await Read(third,stop.Token);
-            if(rejected.type!="error")throw new Exception("Third client should be rejected");
+            // Room lobby: the guest readies up, the host (first player) starts the match.
+            await Send(second,new Packet{type="lobby",command="ready",value=1});
+            do{a=await Read(first,stop.Token);}while(!a.world.players.All(p=>p.id==a.world.hostId||p.ready));
+            await Send(first,new Packet{type="lobby",command="start"});
             do{a=await Read(first,stop.Token);}while(a.world.phase!="playing");
+            await third.ConnectAsync(IPAddress.Loopback,port);Packet rejected=await Read(third,stop.Token);
+            if(rejected.type!="error")throw new Exception("A client joining mid-match should be rejected");
             float before=a.world.players.First(p=>p.id==a.localId).position.x;
             byte[] frame=WireProtocol.Frame(JsonSerializer.Serialize(new Packet{type="input",input=new InputCommand{sequence=1,moveX=1}},DodgeballServer.Json));
             // Deliberately fragment a frame across socket writes.
@@ -671,7 +750,7 @@ internal static class NetworkSmokeTest
             bool same=b.world.players.First(p=>p.id==a.localId).position.x>before+.5f;
             if(!same)throw new Exception("Opponent did not receive movement");
             second.Close();do{a=await Read(first,stop.Token);}while(a.world.phase!="waiting");
-            Console.WriteLine("PASS: two sockets, independent server, fragmented frames, replicated movement, full-room rejection, disconnect");
+            Console.WriteLine("PASS: two sockets, lobby ready/start, independent server, fragmented frames, replicated movement, mid-match rejection, disconnect");
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}

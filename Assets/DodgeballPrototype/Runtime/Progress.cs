@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace DodgeballPrototype
+{
+    // The player's record, level, rank and coins live on this PC only (persistentDataPath/p90_profile.json).
+    // The server never stores them: hello sends level, rank points and the equipped look so others can see them.
+    [Serializable]
+    public class MatchRecord {public bool win,mvp,ranked;public int hits,catches,passes,kos,rankDelta,teamSize;public long time;}
+
+    [Serializable]
+    public class ProfileData
+    {
+        public int level=1,xp,rankPoints,coins=300,protect;
+        public int games,wins,losses,hits,catches,passes,kos,mvps,games1v1,games2v2;
+        public int color,hat,trail;
+        public List<int> ownedColors=new List<int>{0},ownedHats=new List<int>{0},ownedTrails=new List<int>{0};
+        public List<MatchRecord> recent=new List<MatchRecord>();
+    }
+
+    // What one match gave: shown on the results screen.
+    public sealed class MatchReward
+    {
+        public bool win,mvp,ranked,levelUp,promoted,demoted,protectedLoss;
+        public int xp,coins,rankDelta,oldLevel,newLevel,oldRank,newRank,xpBefore,xpAfter,xpNeeded;
+    }
+
+    public static class Progress
+    {
+        // Rank points: 100 per division. Bronze III..I, Silver, Gold, Platinum, Diamond (each III..I), then Master.
+        public const int Division=100,TierCount=5,MasterPoints=1500;
+        public const int WinPoints=20,MvpPoints=5,LossPoints=15,ProtectGames=3;
+        public const int BaseXp=100,WinXp=150,HitXp=30,CatchXp=25,PassXp=20,KoXp=35;
+        public const int WinCoins=60,LossCoins=25,LevelCoins=100;
+        static ProfileData data;
+        public static event Action Changed;
+        static string FilePath {get{return Path.Combine(Application.persistentDataPath,"p90_profile.json");}}
+        public static ProfileData Data {get{if(data==null)Load();return data;}}
+
+        public static void Load()
+        {
+            data=null;
+            try{if(File.Exists(FilePath))data=JsonUtility.FromJson<ProfileData>(File.ReadAllText(FilePath));}
+            catch(Exception e){Debug.LogWarning("Profile could not be read, starting fresh: "+e.Message);}
+            if(data==null)data=new ProfileData();
+            if(data.ownedColors==null||data.ownedColors.Count==0)data.ownedColors=new List<int>{0};
+            if(data.ownedHats==null||data.ownedHats.Count==0)data.ownedHats=new List<int>{0};
+            if(data.ownedTrails==null||data.ownedTrails.Count==0)data.ownedTrails=new List<int>{0};
+            if(data.recent==null)data.recent=new List<MatchRecord>();
+            data.level=Mathf.Max(1,data.level);
+        }
+        public static void Save()
+        {
+            try{File.WriteAllText(FilePath,JsonUtility.ToJson(data,true));}
+            catch(Exception e){Debug.LogWarning("Profile could not be saved: "+e.Message);}
+            Changed?.Invoke();
+        }
+
+        public static int XpToNext(int level){return 200+level*50;}
+        public static int TierOf(int points){return points>=MasterPoints?TierCount:Mathf.Clamp(points/(Division*3),0,TierCount-1);}
+        // 3 = lowest division (III), 1 = highest (I); Master has no division.
+        public static int DivisionOf(int points){return points>=MasterPoints?0:3-(points%(Division*3))/Division;}
+        public static string RankName(int points)
+        {
+            int tier=TierOf(points);string name=Loc.T("rank."+tier);
+            return tier>=TierCount?name:name+" "+new[]{"","I","II","III"}[DivisionOf(points)];
+        }
+        public static Color RankColor(int points)
+        {
+            switch(TierOf(points))
+            {
+                case 0:return new Color(.8f,.52f,.3f);case 1:return new Color(.75f,.8f,.86f);case 2:return new Color(1,.78f,.25f);
+                case 3:return new Color(.35f,.9f,.82f);case 4:return new Color(.55f,.7f,1);default:return new Color(.85f,.45f,1);
+            }
+        }
+        // Points into the current division, 0..99 (Master shows its points above 1500).
+        public static int DivisionProgress(int points){return points>=MasterPoints?points-MasterPoints:points%Division;}
+
+        // The match's best player: hits and KOs count most, then catches and passes. Ties go to the winning team.
+        public static int MvpId(WorldState w)
+        {
+            int best=0,bestScore=-1;
+            foreach(var p in w.players)
+            {
+                int score=p.hitCount*3+p.koCount*4+p.catchSuccessCount*3+p.passCount*2+(p.team==w.winnerTeam?1:0);
+                if(score>bestScore){bestScore=score;best=p.id;}
+            }
+            return best;
+        }
+
+        public static MatchReward Record(WorldState w,PlayerState me)
+        {
+            var d=Data;var r=new MatchReward{win=me.team==w.winnerTeam,ranked=w.ranked,oldLevel=d.level,oldRank=d.rankPoints};
+            r.mvp=MvpId(w)==me.id;
+            int teamSize=0;foreach(var p in w.players)if(p.team==me.team)teamSize++;
+            r.xp=BaseXp+(r.win?WinXp:0)+me.hitCount*HitXp+me.catchSuccessCount*CatchXp+me.passCount*PassXp+me.koCount*KoXp;
+            r.coins=r.win?WinCoins:LossCoins;
+            if(r.ranked)
+            {
+                if(r.win)
+                {
+                    r.rankDelta=WinPoints+(r.mvp?MvpPoints:0);
+                    int before=d.rankPoints/Division;d.rankPoints+=r.rankDelta;
+                    if(d.rankPoints/Division>before){r.promoted=true;d.protect=ProtectGames;}
+                }
+                else
+                {
+                    int floor=d.rankPoints/Division*Division,next=Mathf.Max(0,d.rankPoints-LossPoints);
+                    // Just promoted: a few losses cannot drop you back down a division.
+                    if(d.protect>0&&next<floor){next=floor;r.protectedLoss=true;}
+                    if(d.protect>0)d.protect--;
+                    if(next/Division<d.rankPoints/Division)r.demoted=true;
+                    r.rankDelta=next-d.rankPoints;d.rankPoints=next;
+                }
+            }
+            r.xpBefore=d.xp;d.xp+=r.xp;
+            while(d.xp>=XpToNext(d.level)){d.xp-=XpToNext(d.level);d.level++;r.levelUp=true;r.coins+=LevelCoins;}
+            r.xpAfter=d.xp;r.xpNeeded=XpToNext(d.level);r.newLevel=d.level;r.newRank=d.rankPoints;
+            d.coins+=r.coins;d.games++;if(r.win)d.wins++;else d.losses++;if(r.mvp)d.mvps++;
+            if(teamSize>=2)d.games2v2++;else d.games1v1++;
+            d.hits+=me.hitCount;d.catches+=me.catchSuccessCount;d.passes+=me.passCount;d.kos+=me.koCount;
+            d.recent.Insert(0,new MatchRecord{win=r.win,mvp=r.mvp,ranked=r.ranked,hits=me.hitCount,catches=me.catchSuccessCount,passes=me.passCount,kos=me.koCount,rankDelta=r.rankDelta,teamSize=teamSize,time=DateTime.Now.Ticks});
+            while(d.recent.Count>10)d.recent.RemoveAt(d.recent.Count-1);
+            Save();return r;
+        }
+
+        public static List<int> Owned(int slot){var d=Data;return slot==0?d.ownedColors:slot==1?d.ownedHats:d.ownedTrails;}
+        public static int Equipped(int slot){var d=Data;return slot==0?d.color:slot==1?d.hat:d.trail;}
+        public static bool Unlocked(Cosmetics.Item item){return Data.level>=item.level&&Data.rankPoints>=item.rank;}
+        // Buy (if needed and affordable) and equip. Returns false when locked or too expensive.
+        public static bool BuyOrEquip(int slot,int index)
+        {
+            var items=Cosmetics.Slot(slot);if(index<0||index>=items.Length)return false;
+            var owned=Owned(slot);var d=Data;
+            if(!owned.Contains(index))
+            {
+                if(!Unlocked(items[index])||d.coins<items[index].price)return false;
+                d.coins-=items[index].price;owned.Add(index);
+            }
+            if(slot==0)d.color=index;else if(slot==1)d.hat=index;else d.trail=index;
+            Save();return true;
+        }
+    }
+
+    // Look-only items. Prices are in coins; some also need a level or a rank. Names come from Loc ("cos.<slot>.<i>").
+    public static class Cosmetics
+    {
+        public struct Item {public int price,level,rank;public Color swatch;public Item(int price,int level,int rank,Color swatch){this.price=price;this.level=level;this.rank=rank;this.swatch=swatch;}}
+        public static readonly string[] SlotKeys={"color","hat","trail"};
+        public static readonly Item[] Colors={
+            new Item(0,1,0,new Color(.86f,.84f,.78f)), new Item(120,1,0,new Color(.45f,.95f,.78f)), new Item(150,1,0,new Color(.62f,.45f,1)),
+            new Item(150,1,0,new Color(1,.5f,.68f)), new Item(200,3,0,new Color(.16f,.2f,.36f)), new Item(300,5,0,new Color(1,.78f,.28f)),
+            new Item(450,1,600,new Color(.82f,.88f,.95f))};
+        public static readonly Item[] Hats={
+            new Item(0,1,0,Color.gray), new Item(150,1,0,new Color(.95f,.35f,.3f)), new Item(120,1,0,new Color(.95f,.95f,.95f)),
+            new Item(250,2,0,new Color(.85f,.2f,.2f)), new Item(200,4,0,new Color(.5f,.9f,.4f)), new Item(400,10,0,new Color(1,.92f,.55f)),
+            new Item(600,1,900,new Color(1,.78f,.25f))};
+        public static readonly Item[] Trails={
+            new Item(0,1,0,Color.white), new Item(200,1,0,new Color(1,.45f,.1f)), new Item(200,1,0,new Color(.55f,.85f,1)),
+            new Item(250,3,0,new Color(.5f,1,.3f)), new Item(350,8,0,new Color(1,.82f,.3f)), new Item(800,1,1200,new Color(.9f,.4f,1))};
+        public static Item[] Slot(int slot){return slot==0?Colors:slot==1?Hats:Trails;}
+        public static string Name(int slot,int index){return Loc.T("cos."+SlotKeys[slot]+"."+index);}
+
+        public static Color Body(int index,Color fallback){return index<=0||index>=Colors.Length?fallback:Colors[index].swatch;}
+        // Ball trail colour while this player's throw is in the air. 0 keeps the default heat colours.
+        public static bool Trail(int index,out Color color)
+        {
+            color=Color.white;if(index<=0||index>=Trails.Length)return false;
+            color=index==5?Color.HSVToRGB(Mathf.Repeat(Time.time*.8f,1),.75f,1):Trails[index].swatch;return true;
+        }
+
+        public static Transform BuildHat(int index,Transform parent)
+        {
+            if(index<=0||index>=Hats.Length)return null;
+            var root=new GameObject("Hat").transform;root.SetParent(parent,false);
+            Material main=ArenaView.Surface(Hats[index].swatch,index>=5?.6f:0),dark=ArenaView.Surface(new Color(.08f,.09f,.12f));
+            switch(index)
+            {
+                case 1: // cap
+                    ArenaView.Shape("Cap",PrimitiveType.Sphere,root,new Vector3(0,-.02f,0),new Vector3(.42f,.22f,.44f),main,false);
+                    ArenaView.Shape("Brim",PrimitiveType.Cube,root,new Vector3(0,-.07f,.25f),new Vector3(.3f,.03f,.22f),main,false);break;
+                case 2: // headband
+                    ArenaView.Shape("Band",PrimitiveType.Cylinder,root,new Vector3(0,-.12f,0),new Vector3(.44f,.04f,.44f),main,false);
+                    ArenaView.Shape("Knot",PrimitiveType.Cube,root,new Vector3(0,-.12f,-.23f),new Vector3(.08f,.18f,.04f),main,false);break;
+                case 3: // horns
+                    foreach(float side in new[]{-1f,1f})
+                    {var horn=ArenaView.Shape("Horn",PrimitiveType.Capsule,root,new Vector3(side*.14f,.02f,0),new Vector3(.07f,.13f,.07f),main,false);horn.transform.localRotation=Quaternion.Euler(0,0,-side*25);}
+                    break;
+                case 4: // antenna
+                    ArenaView.Shape("Stalk",PrimitiveType.Cylinder,root,new Vector3(0,.1f,0),new Vector3(.025f,.13f,.025f),dark,false);
+                    ArenaView.Shape("Bulb",PrimitiveType.Sphere,root,new Vector3(0,.25f,0),Vector3.one*.1f,ArenaView.Surface(Hats[4].swatch,1.4f),false);break;
+                case 5: // halo
+                    ArenaView.Shape("Halo",PrimitiveType.Cylinder,root,new Vector3(0,.16f,0),new Vector3(.4f,.012f,.4f),main,false);break;
+                default: // crown
+                    ArenaView.Shape("Crown",PrimitiveType.Cylinder,root,new Vector3(0,0,0),new Vector3(.34f,.07f,.34f),main,false);
+                    for(int i=0;i<5;i++){float a=i*72*Mathf.Deg2Rad;ArenaView.Shape("Point",PrimitiveType.Cube,root,new Vector3(Mathf.Sin(a)*.14f,.1f,Mathf.Cos(a)*.14f),new Vector3(.06f,.12f,.06f),main,false).transform.localRotation=Quaternion.Euler(0,i*72,45);}
+                    break;
+            }
+            foreach(var r in root.GetComponentsInChildren<Renderer>()){r.gameObject.layer=2;r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;}
+            return root;
+        }
+    }
+}

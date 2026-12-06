@@ -143,11 +143,10 @@ internal sealed class DodgeballServer
                     client.NoDelay=true;
                     events.Enqueue(()=>
                     {
-                        if(peers.Count>=2)
-                        {
-                            _=Reject(client);return;
-                        }
-                        int id=peers.ContainsKey(1)?2:1;
+                        // Up to four players, and only while the room is in its lobby (not mid-match).
+                        if(peers.Count>=GameSimulation.MaxPlayers){_=Reject(client,"Room is full (4/4).");return;}
+                        if(game.State.phase!="waiting"){_=Reject(client,"Match in progress. Try again after this match.");return;}
+                        int id=1;while(peers.ContainsKey(id))id++;
                         var peer=new Peer(id,client){LastSeen=clock.Elapsed.TotalSeconds};peers[id]=peer;
                         game.AddPlayer(id,"PLAYER "+id);
                         _=Receive(peer,cancellation);_=Send(peer,cancellation);
@@ -171,8 +170,23 @@ internal sealed class DodgeballServer
                         Interlocked.Decrement(ref peer.Pending);
                         if(!peers.TryGetValue(peer.Id,out var live)||live!=peer)return;
                         peer.LastSeen=clock.Elapsed.TotalSeconds;
-                        if(packet.type=="hello"){var player=game.Player(peer.Id);if(player!=null)player.name=GameSimulation.CleanName(packet.name);}
+                        if(packet.type=="hello")
+                        {
+                            var player=game.Player(peer.Id);
+                            if(player!=null)
+                            {
+                                // The profile lives on the player's PC; the server only clamps it to sane values.
+                                player.name=GameSimulation.CleanName(packet.name);
+                                player.level=Math.Clamp(packet.level,1,999);player.rankPoints=Math.Clamp(packet.rankPoints,0,99999);
+                                player.color=Math.Clamp(packet.color,0,31);player.hat=Math.Clamp(packet.hat,0,31);player.trail=Math.Clamp(packet.trail,0,31);
+                            }
+                        }
                         else if(packet.type=="input")game.Submit(peer.Id,packet.input);
+                        else if(packet.type=="lobby")
+                        {
+                            int kicked=game.LobbyCommand(peer.Id,packet.command,packet.target,packet.value,packet.text);
+                            if(kicked!=0&&peers.TryGetValue(kicked,out var victim))Kick(victim);
+                        }
                     });
                 }
             }
@@ -190,11 +204,19 @@ internal sealed class DodgeballServer
             finally{events.Enqueue(()=>Disconnect(peer));}
         }
     }
-    static async Task Reject(TcpClient client)
+    static async Task Reject(TcpClient client,string reason)
     {
-        try{byte[] frame=WireProtocol.Frame(JsonSerializer.Serialize(new Packet{type="error",error="Room is full (2/2)."},Json));await client.GetStream().WriteAsync(frame);}
+        try{byte[] frame=WireProtocol.Frame(JsonSerializer.Serialize(new Packet{type="error",error=reason},Json));await client.GetStream().WriteAsync(frame);}
         catch(Exception e) when(e is IOException||e is SocketException||e is ObjectDisposedException||e is InvalidOperationException){}
         finally{client.Dispose();}
+    }
+    // The host removed this player: tell them why, then let the send loop close the socket.
+    void Kick(Peer peer)
+    {
+        peers.Remove(peer.Id);game.RemovePlayer(peer.Id);
+        try{peer.Outgoing.Writer.TryWrite(WireProtocol.Frame(JsonSerializer.Serialize(new Packet{type="error",error="kicked"},Json)));}
+        catch(Exception e)when(e is IOException||e is NotSupportedException){}
+        peer.Outgoing.Writer.TryComplete();
     }
     void Disconnect(Peer peer)
     {
