@@ -34,19 +34,42 @@ namespace DodgeballPrototype.Editor
             EditorSceneManager.SaveScene(scene,ScenePath);AssetDatabase.SaveAssets();
             Debug.Log("P90 arena created. Press Play. Use HOST LOCAL to start the separate socket server.");
         }
+        // Every build goes to its own folder, Builds/Dodgeball_<version>, so earlier builds stay as they were.
+        // The version comes from -p90Version on the command line, else the VERSION file at the project root
+        // (MAJOR.MINOR.PATCH: major = a big overhaul, minor = not compatible with the previous build,
+        // patch = small features and tuning). Building a version that already exists is refused: bump it first.
+        public static string Version()
+        {
+            var args=System.Environment.GetCommandLineArgs();int at=System.Array.IndexOf(args,"-p90Version");
+            string version=at>=0&&at+1<args.Length?args[at+1]:File.Exists("VERSION")?File.ReadAllText("VERSION").Trim():"0.0.0";
+            if(!System.Text.RegularExpressions.Regex.IsMatch(version,@"^\d+\.\d+\.\d+$"))throw new System.Exception("Bad P90 version: "+version);
+            return version;
+        }
         [MenuItem("P90/Build Windows Client")]
         public static void BuildClient()
         {
             if(!File.Exists(ScenePath))CreateScene();
-            Directory.CreateDirectory("Builds/Dodgeball");
-            var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions {
-                scenes=new[]{ScenePath},locationPathName="Builds/Dodgeball/Dodgeball.exe",target=BuildTarget.StandaloneWindows64,
-                options=BuildOptions.Development
-            });
+            string version=Version(),folder="Builds/Dodgeball_"+version;
+            if(File.Exists(folder+"/Dodgeball.exe"))throw new System.Exception(folder+" already exists. Bump VERSION before building.");
+            Directory.CreateDirectory(folder);
+            // The version is baked into the player (Application.version, shown on the main menu) and then restored,
+            // so building does not leave ProjectSettings modified.
+            string previous=PlayerSettings.bundleVersion;PlayerSettings.bundleVersion=version;
+            BuildReport report;
+            try
+            {
+                report=BuildPipeline.BuildPlayer(new BuildPlayerOptions {
+                    scenes=new[]{ScenePath},locationPathName=folder+"/Dodgeball.exe",target=BuildTarget.StandaloneWindows64,
+                    options=BuildOptions.Development
+                });
+            }
+            finally{PlayerSettings.bundleVersion=previous;}
             string result=report.summary.result+" errors="+report.summary.totalErrors;
             Directory.CreateDirectory("Temp/P90");File.WriteAllText("Temp/P90/build-result.txt",result);
             if(report.summary.result!=UnityEditor.Build.Reporting.BuildResult.Succeeded)throw new System.Exception(result);
-            Debug.Log("P90 client build succeeded: Builds/Dodgeball/Dodgeball.exe");
+            // Burst debug symbols are not for players (and only make the zip bigger).
+            foreach(string debug in Directory.GetDirectories(folder,"*_DoNotShip"))Directory.Delete(debug,true);
+            Debug.Log("P90 client build succeeded: "+folder+"/Dodgeball.exe");
         }
         public static void ScheduleBuild(){EditorApplication.delayCall+=BuildClient;}
     }

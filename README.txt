@@ -176,7 +176,7 @@ Unity 에디터에서 플레이하기
    배포 설정: Server/Properties/PublishProfiles/WindowsStandalone.pubxml. 최초 publish 시 개발 PC에서 런타임 패키지를 내려받습니다.
 4. 빌드된 게임을 실행하고 CREATE ROOM을 누르면 동봉된 서버로 방을 만듭니다.
    OPEN SECOND CLIENT는 실행 파일 이름에 관계없이 같은 게임을 하나 더 실행합니다.
-5. P90 > Build Windows Client 메뉴도 사용할 수 있습니다. 이 메뉴의 출력 위치는 Builds/Dodgeball입니다.
+5. P90 > Build Windows Client 메뉴도 사용할 수 있습니다. 출력 위치는 Builds/Dodgeball_<버전>이고, 버전은 프로젝트 루트의 VERSION 파일(MAJOR.MINOR.PATCH)에서 읽습니다. 이미 있는 버전은 덮어쓰지 않으니 빌드 전에 VERSION을 올리세요: 큰 변화는 MAJOR, 이전 빌드와 호환이 안 되면 MINOR, 간단한 기능/수치 패치는 PATCH.
 6. 다른 PC에 전달할 때는 실행 파일 하나가 아니라 빌드 출력 폴더 전체를 전달하세요.
    실행 중인 서버를 종료하고 재빌드하세요. Windows에서는 실행 중인 DLL이 잠길 수 있습니다.
    서버만 재빌드하려면 dotnet build Server/Dodgeball.Server.csproj -c Release를 사용합니다.

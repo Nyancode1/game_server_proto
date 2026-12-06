@@ -143,6 +143,7 @@ namespace DodgeballPrototype
             mainPage=Group(menuStage,"1 Main Menu");var p=mainPage.transform;
             var fade=Image(p,"Left fade",0,0,1000,900,new Color(Backdrop.r,Backdrop.g,Backdrop.b,.96f));fade.sprite=fadeSprite;
             var title=Text(p,"P90",88,118,700,220,200,Paper,TextAlignmentOptions.TopLeft);title.fontStyle=FontStyles.Italic;title.characterSpacing=-2;
+            Text(p,"v"+Application.version,60,862,200,22,13,Dim,TextAlignmentOptions.TopLeft,false);
             Rounded(p,"Title accent",100,356,56,5,Coral,3);
             Text(p,Loc.T("title.subtitle"),100,378,700,32,22,Paper);
             Text(p,Loc.T("title.tagline"),100,412,700,28,17,Muted,TextAlignmentOptions.TopLeft,false);
