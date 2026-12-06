@@ -9,7 +9,10 @@ namespace DodgeballPrototype
         public const float TickSeconds = 1f / 60f, HoldSeconds = 5f;
         // Punch: left click without the ball knocks the ball out of the holder's hands.
         public const float PunchRange = 2.3f, PunchCosine = .5f, PunchSeconds = .3f, PunchCooldownSeconds = .9f, PunchStunSeconds = .45f;
-        // Gravity field (Q): steals a ball held by a rival inside the radius, or pulls a loose ball.
+        // Horizontal speed range of the ball knocked loose by a punch (random direction).
+        public const float PunchPopMin = 2.5f, PunchPopMax = 4.5f;
+        // Gravity field (Q): steals a ball held by a rival inside the radius, or pulls a loose ball, toward the spot the
+        // caster stood on when casting. It drops there as a loose ball: stay put to grab it, or race the rival for it.
         public const float FieldRadius = 7f, FieldCooldownSeconds = 10f, PullSpeed = 24f;
         public const float DodgeSeconds = .4f, DodgeSpeed = 16f, DodgeCooldownSeconds = 1.3f, BallRespawnSeconds = 2f;
         // Catch cone: 65 degrees either side of the camera aim (was 45).
@@ -260,11 +263,13 @@ namespace DodgeballPrototype
             p.punchHitCount++;
             victim.stunLeft=Math.Max(victim.stunLeft,PunchStunSeconds);
             victim.charging=false;victim.charge=0;victim.fakeLeft=0;
-            V3 towardPuncher=distance>.001f?offset/(-distance):V3.Forward(p.yaw+180);
+            // The ball pops out in a random direction: nobody is guaranteed to get it back.
+            double angle=random.NextDouble()*Math.PI*2;
+            V3 popDirection=new V3((float)Math.Sin(angle),0,(float)Math.Cos(angle));
+            float popSpeed=PunchPopMin+(float)random.NextDouble()*(PunchPopMax-PunchPopMin);
             b.mode="falling";b.owner=0;b.target=0;b.thrower=0;b.holdLeft=0;
             b.position=victim.position+new V3(0,1.3f,0);
-            // The ball pops toward the puncher: the defender who landed the punch gets the first chance at it.
-            b.velocity=towardPuncher*2.2f+new V3(0,3f,0);b.pickupDelay=.2f;b.lockout=victim.id;b.lockoutLeft=1f;
+            b.velocity=popDirection*popSpeed+new V3(0,3.5f,0);b.pickupDelay=.2f;b.lockout=victim.id;b.lockoutLeft=1f;
             Say(p.name+" / PUNCH! BALL KNOCKED LOOSE");
         }
         // Q. A rival holding the ball inside the radius loses it to the caster; a loose ball is pulled in.
@@ -278,7 +283,7 @@ namespace DodgeballPrototype
                 (b.mode=="ground"||b.mode=="falling")&&Flat(b.position-p.position)<=FieldRadius;
             if(!inRange){Say(p.name+" / GRAVITY FIELD");return;}
             if(holder!=null){holder.charging=false;holder.charge=0;holder.fakeLeft=0;State.fieldStole=true;}
-            b.mode="pulled";b.owner=0;b.thrower=0;b.target=p.id;b.velocity=new V3();b.holdLeft=0;
+            b.mode="pulled";b.owner=0;b.thrower=0;b.target=0;b.velocity=new V3();b.holdLeft=0;
             Say(p.name+(State.fieldStole?" / GRAVITY FIELD STOLE THE BALL":" / GRAVITY FIELD PULLED THE BALL"));
         }
         int FindTarget(PlayerState p,InputCommand input)
@@ -300,11 +305,9 @@ namespace DodgeballPrototype
             if(b.mode=="respawning") {b.respawnLeft-=dt;if(b.respawnLeft<=0)SpawnBall();return;}
             if(b.mode=="pulled")
             {
-                PlayerState caster=Player(b.target);
-                if(caster==null||caster.hp<=0){DropBall();return;}
-                V3 hand=caster.position+new V3(0,1.25f,0),toHand=hand-b.position;float left=toHand.Length;
-                if(left<=PullSpeed*dt+.3f){b.position=hand;GiveBall(caster,false);return;}
-                b.velocity=toHand/left*PullSpeed;b.position=b.position+b.velocity*dt;return;
+                V3 spot=State.fieldPosition+new V3(0,1.25f,0),toSpot=spot-b.position;float left=toSpot.Length;
+                if(left<=PullSpeed*dt+.05f){b.position=spot;DropBall(new V3());b.pickupDelay=.1f;return;}
+                b.velocity=toSpot/left*PullSpeed;b.position=b.position+b.velocity*dt;return;
             }
             if(b.mode=="held")
             {

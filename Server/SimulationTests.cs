@@ -105,6 +105,7 @@ internal static class SimulationTests
             CheckBallLeavesWallTops();
             CheckPunch();
             CheckGravityField();
+            CheckPunchDirections();
             CheckHoldTime();
             CheckSmoothLock();
             CheckDesignRules();
@@ -325,7 +326,7 @@ internal static class SimulationTests
         g.Submit(1,new InputCommand{sequence=1,yaw=0,punch=true});g.Step();
         Check(g.State.ball.mode=="falling"&&g.State.ball.owner==0&&b.stunLeft>0&&a.punchHitCount==1,"Punch knocks the ball out of the holder's hands and stuns them");
         for(int i=0;i<60;i++)g.Step();
-        Check(g.State.ball.mode=="ground"||g.State.ball.owner==1,"Knocked ball lands as a pickup (mode="+g.State.ball.mode+" owner="+g.State.ball.owner+" z="+g.State.ball.position.z+" y="+g.State.ball.position.y+")");
+        Check(g.State.ball.mode=="ground"||g.State.ball.owner==1||g.State.ball.owner==2,"Knocked ball lands as a pickup (mode="+g.State.ball.mode+" owner="+g.State.ball.owner+" z="+g.State.ball.position.z+" y="+g.State.ball.position.y+")");
         g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,-8);b.position=new V3(11,0,-6.5f);
         g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds};
         g.Submit(1,new InputCommand{sequence=1,yaw=180,punch=true});g.Step();
@@ -337,6 +338,23 @@ internal static class SimulationTests
         g.Submit(1,new InputCommand{sequence=1,yaw=0,punch=true});g.Step();
         Check(g.State.ball.owner==2,"Punch out of range misses");
     }
+    static float Flat(V3 v){return (float)Math.Sqrt(v.x*v.x+v.z*v.z);}
+    static void CheckPunchDirections()
+    {
+        // Many punches: the loose ball must scatter in every direction, not always toward the puncher.
+        int toward=0,away=0,left=0,right=0;
+        for(int n=0;n<40;n++)
+        {
+            var g=new GameSimulation(100+n);g.AddPlayer(1,"A");g.AddPlayer(2,"B");for(int i=0;i<182;i++)g.Step();
+            var a=g.Player(1);var b=g.Player(2);a.position=new V3(11,0,-8);b.position=new V3(11,0,-6.5f);
+            g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds};
+            g.Submit(1,new InputCommand{sequence=1,yaw=0,punch=true});g.Step();
+            V3 v=g.State.ball.velocity;
+            if(v.z< -1)toward++;else if(v.z>1)away++;
+            if(v.x< -1)left++;else if(v.x>1)right++;
+        }
+        Check(toward>3&&away>3&&left>3&&right>3,"A punched ball pops out in random directions (toward="+toward+" away="+away+" left="+left+" right="+right+")");
+    }
     static void CheckGravityField()
     {
         var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(-18.5f,0,8);b.position=new V3(-18.5f,0,3.6f);
@@ -344,7 +362,15 @@ internal static class SimulationTests
         g.Submit(1,new InputCommand{sequence=1,skill=true});g.Step();
         Check(g.State.ball.mode=="pulled"&&g.State.fieldId==1&&g.State.fieldStole&&a.skillCooldown>9.9f,"Gravity field steals a held ball inside its radius, even behind a wall");
         for(int i=0;i<30&&g.State.ball.mode=="pulled";i++)g.Step();
-        Check(g.State.ball.mode=="held"&&g.State.ball.owner==1&&g.State.ball.holdLeft>GameSimulation.HoldSeconds-.5f,"Stolen ball arrives in the caster's hands with a fresh hold timer (mode="+g.State.ball.mode+" owner="+g.State.ball.owner+" ball="+g.State.ball.position.x+","+g.State.ball.position.y+","+g.State.ball.position.z+" caster="+a.position.x+","+a.position.y+","+a.position.z+")");
+        Check(g.State.ball.mode!="held"&&Flat(g.State.ball.position-a.position)<.3f,"The stolen ball is pulled to the spot the caster cast from, as a loose ball");
+        for(int i=0;i<60&&g.State.ball.mode!="held";i++)g.Step();
+        Check(g.State.ball.mode=="held"&&g.State.ball.owner==1&&g.State.ball.holdLeft>GameSimulation.HoldSeconds-.5f,"Standing on the spot picks it up with a fresh hold timer (mode="+g.State.ball.mode+" owner="+g.State.ball.owner+")");
+        // Walking away right after the cast: the ball lands on the old spot, not in the caster's hands.
+        g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,-8);b.position=new V3(11,0,-3);
+        g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds,position=b.position+new V3(0,1.25f,-.7f)};
+        g.Submit(1,new InputCommand{sequence=1,skill=true});g.Step();
+        for(int i=0;i<60;i++){g.Submit(1,new InputCommand{sequence=2+i,moveX=1});g.Step();}
+        Check(g.State.ball.mode=="ground"&&Flat(g.State.ball.position-new V3(11,0,-8))<1f&&a.position.x>14,"If the caster moves away, the ball waits on the cast spot (ball x="+g.State.ball.position.x.ToString("0.0")+")");
         g=Ready();a=g.Player(1);b=g.Player(2);a.position=new V3(11,0,-12);b.position=new V3(11,0,0);
         g.State.ball=new BallState{mode="held",owner=2,holdLeft=GameSimulation.HoldSeconds};
         g.Submit(1,new InputCommand{sequence=1,skill=true});g.Step();
