@@ -54,7 +54,8 @@ internal sealed class DodgeballServer
     internal const double TimeoutSeconds=5;
     internal const int SnapshotEveryTicks=3;
     internal static readonly JsonSerializerOptions Json = new JsonSerializerOptions { IncludeFields=true, IgnoreReadOnlyProperties=true, MaxDepth=16 };
-    readonly TcpListener listener;
+    // The listening socket: created with the Socket class itself, then Bind -> Listen -> Accept.
+    readonly Socket listenSocket;readonly int port;
     readonly GameSimulation game=new GameSimulation();
     readonly ConcurrentQueue<Action> events=new ConcurrentQueue<Action>();
     readonly Dictionary<int,Peer> peers=new Dictionary<int,Peer>();
@@ -62,14 +63,15 @@ internal sealed class DodgeballServer
     internal int ListeningPort {get;private set;}
     internal bool Upnp {get;init;}
     internal DodgeballServer(int port,string roomName=null,int discoveryPort=LanDiscovery.Port)
-    {listener=new TcpListener(IPAddress.Any,port);this.roomName=roomName;this.discoveryPort=discoveryPort;}
+    {listenSocket=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);this.port=port;this.roomName=roomName;this.discoveryPort=discoveryPort;}
     internal async Task Run(CancellationToken token)
     {
-        listener.Start(8);
-        ListeningPort=((IPEndPoint)listener.LocalEndpoint).Port;
+        listenSocket.Bind(new IPEndPoint(IPAddress.Any,port));
+        listenSocket.Listen(8);
+        ListeningPort=((IPEndPoint)listenSocket.LocalEndPoint).Port;
         LanAdvertiser discovery;
         try{discovery=roomName==null?null:new LanAdvertiser(roomName,ListeningPort,discoveryPort);}
-        catch{listener.Stop();throw;}
+        catch{listenSocket.Close();throw;}
         using var discoveryLifetime=discovery;
         Task discover=discovery?.Run(token)??Task.CompletedTask;
         Console.WriteLine("P90_READY "+ListeningPort);
@@ -125,15 +127,15 @@ internal sealed class DodgeballServer
             }
         }
         catch(OperationCanceledException) { }
-        finally {forwardStop.Cancel();listener.Stop();discovery?.Dispose();foreach(var peer in peers.Values)peer.Close();try{await accept;await discover;await forward;}catch(OperationCanceledException){}catch(SocketException){} }
+        finally {forwardStop.Cancel();listenSocket.Close();discovery?.Dispose();foreach(var peer in peers.Values)peer.Close();try{await accept;await discover;await forward;}catch(OperationCanceledException){}catch(SocketException){} }
         async Task AcceptLoop(CancellationToken cancellation)
         {
             try
             {
                 while(!cancellation.IsCancellationRequested)
                 {
-                    TcpClient client;
-                    try{client=await listener.AcceptTcpClientAsync(cancellation);}
+                    Socket client;
+                    try{client=await listenSocket.AcceptAsync(cancellation);}
                     catch(SocketException e) when(!cancellation.IsCancellationRequested)
                     {
                         // A client that resets during the handshake must not stop the server from accepting others.
@@ -161,7 +163,7 @@ internal sealed class DodgeballServer
             {
                 while(!cancellation.IsCancellationRequested)
                 {
-                    string text=await WireProtocol.ReadAsync(peer.Client.GetStream(),cancellation);if(text==null)break;
+                    string text=await WireProtocol.ReadAsync(peer.Stream,cancellation);if(text==null)break;
                     Packet packet=JsonSerializer.Deserialize<Packet>(text,Json);
                     if(packet==null||packet.protocol!=1)break;
                     if(Interlocked.Increment(ref peer.Pending)>128)break;
@@ -198,17 +200,18 @@ internal sealed class DodgeballServer
             try
             {
                 await foreach(byte[] frame in peer.Outgoing.Reader.ReadAllAsync(cancellation))
-                    await peer.Client.GetStream().WriteAsync(frame,cancellation);
+                    await peer.Stream.WriteAsync(frame,cancellation);
             }
             catch(Exception e) when(e is IOException||e is SocketException||e is OperationCanceledException||e is ObjectDisposedException){}
             finally{events.Enqueue(()=>Disconnect(peer));}
         }
     }
-    static async Task Reject(TcpClient client,string reason)
+    static async Task Reject(Socket client,string reason)
     {
-        try{byte[] frame=WireProtocol.Frame(JsonSerializer.Serialize(new Packet{type="error",error=reason},Json));await client.GetStream().WriteAsync(frame);}
+        var stream=new NetworkStream(client,ownsSocket:true);
+        try{byte[] frame=WireProtocol.Frame(JsonSerializer.Serialize(new Packet{type="error",error=reason},Json));await stream.WriteAsync(frame);}
         catch(Exception e) when(e is IOException||e is SocketException||e is ObjectDisposedException||e is InvalidOperationException){}
-        finally{client.Dispose();}
+        finally{stream.Dispose();}
     }
     // The host removed this player: tell them why, then let the send loop close the socket.
     void Kick(Peer peer)
@@ -225,10 +228,11 @@ internal sealed class DodgeballServer
     }
     sealed class Peer
     {
-        public readonly int Id;public readonly TcpClient Client;public double LastSeen;public int Pending;
+        // The accepted Socket; NetworkStream only adds Read/Write on top of it (and closes it on Dispose).
+        public readonly int Id;public readonly Socket Socket;public readonly NetworkStream Stream;public double LastSeen;public int Pending;
         public readonly Channel<byte[]> Outgoing=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(4){FullMode=BoundedChannelFullMode.DropOldest,SingleReader=true});
-        public Peer(int id,TcpClient client){Id=id;Client=client;}
-        public void Close(){Outgoing.Writer.TryComplete();Client.Dispose();}
+        public Peer(int id,Socket socket){Id=id;Socket=socket;Stream=new NetworkStream(socket,ownsSocket:true);}
+        public void Close(){Outgoing.Writer.TryComplete();Stream.Dispose();}
     }
 }
 
