@@ -153,7 +153,7 @@ namespace DodgeballPrototype
             Clickable(chip.gameObject,OpenRename);
             var avatar=Circle(chip,"Avatar",10,10,44,Cyan);
             profileInitial=Text(avatar.rectTransform,"",0,0,44,44,22,Ink,TextAlignmentOptions.Center);
-            profileName=Text(chip,"",68,10,160,26,20,Paper);profileName.overflowMode=TextOverflowModes.Ellipsis;profileName.textWrappingMode=TextWrappingModes.NoWrap;
+            profileName=Text(chip,"",68,10,160,26,20,Paper);OneLine(profileName);
             profileSub=Text(chip,"",68,36,160,20,13,Muted,TextAlignmentOptions.TopLeft,false);
             KeyHints(p,1504,836,("Enter","common.select"),("Esc","common.back"));
         }
@@ -207,7 +207,7 @@ namespace DodgeballPrototype
             var r=new RoomRow();
             var card=Card(parent,"Room "+slot,32,y,864,84,new Color(Raised.r,Raised.g,Raised.b,.75f),12,false);r.root=card.gameObject;r.background=card.GetComponent<Image>();
             r.avatar=Circle(card,"Host",20,18,48,Coral);r.initial=Text(r.avatar.rectTransform,"",0,0,48,48,22,Ink,TextAlignmentOptions.Center);
-            r.name=Text(card,"",84,14,480,30,21,Paper);r.name.richText=false;r.name.textWrappingMode=TextWrappingModes.NoWrap;r.name.overflowMode=TextOverflowModes.Ellipsis;
+            r.name=Text(card,"",84,14,480,30,21,Paper);r.name.richText=false;OneLine(r.name);
             r.players=Text(card,"",84,46,300,22,14,Muted,TextAlignmentOptions.TopLeft,false);
             r.pill=Rounded(card,"State",598,28,114,28,Cyan,14);r.pillLabel=Text(r.pill.rectTransform,"",0,0,114,28,13,Cyan,TextAlignmentOptions.Center);
             r.join=MakeButton(card,Loc.T("room.join"),728,18,120,48,Style.Primary,()=>game.JoinRoom(r.room,game.PlayerName));
@@ -245,7 +245,7 @@ namespace DodgeballPrototype
             Text(chat,Loc.T("lobby.chat"),22,14,300,24,16,Paper);
             chatNotice=Text(chat,"",200,16,476,22,13,Gold,TextAlignmentOptions.TopRight,false);chatNotice.richText=false;
             chatLines=new TMP_Text[4];
-            for(int i=0;i<chatLines.Length;i++){chatLines[i]=Text(chat,"",22,46+i*30,656,26,16,Paper,TextAlignmentOptions.TopLeft,false);chatLines[i].textWrappingMode=TextWrappingModes.NoWrap;chatLines[i].overflowMode=TextOverflowModes.Ellipsis;}
+            for(int i=0;i<chatLines.Length;i++){chatLines[i]=Text(chat,"",22,46+i*30,656,26,16,Paper,TextAlignmentOptions.TopLeft,false);OneLine(chatLines[i]);}
             chatField=Input(chat,22,176,656,44,Loc.T("lobby.chatPlaceholder"),"",60);
             chatField.onSubmit.AddListener(text=>{if(!string.IsNullOrWhiteSpace(text))game.Lobby("chat",0,0,text);chatField.text="";chatField.ActivateInputField();});
             // Middle: change team (everyone), shuffle / balance (host), style.
@@ -382,7 +382,7 @@ namespace DodgeballPrototype
             s.ready.rectTransform.localRotation=Quaternion.Euler(0,0,8);
             Text(s.ready.rectTransform,"READY",0,0,180,52,32,Ink,TextAlignmentOptions.Center).fontStyle=FontStyles.Italic;
             var info=Rounded(f,"Info",0,384,246,92,new Color(0,0,0,.28f),14);
-            s.name=Text(info.rectTransform,"",12,12,222,32,24,Paper,TextAlignmentOptions.Top);s.name.richText=false;s.name.textWrappingMode=TextWrappingModes.NoWrap;s.name.overflowMode=TextOverflowModes.Ellipsis;
+            s.name=Text(info.rectTransform,"",12,12,222,32,24,Paper,TextAlignmentOptions.Top);s.name.richText=false;OneLine(s.name);
             s.badge=Text(info.rectTransform,"",12,52,222,24,15,Paper,TextAlignmentOptions.Top);
             s.empty=Group(s.root,"Empty");var e=s.empty.transform;
             Image(e,"Ring",73,150,100,100,new Color(1,1,1,.14f)).sprite=ringSprite;
@@ -520,7 +520,7 @@ namespace DodgeballPrototype
             {
                 var row=new ResultRow();row.root=Card(table,"Row",20,58+r*88,860,76,Raised,10,false);
                 row.bar=Rounded(row.root,"Team",0,0,5,76,Cyan,2);row.avatar=Circle(row.root,"Avatar",20,16,44,Cyan);
-                row.name=Text(row.root,"",80,12,200,30,22,Paper);row.name.richText=false;row.name.textWrappingMode=TextWrappingModes.NoWrap;row.name.overflowMode=TextOverflowModes.Ellipsis;
+                row.name=Text(row.root,"",80,12,200,30,22,Paper);row.name.richText=false;OneLine(row.name);
                 row.sub=Text(row.root,"",80,44,200,20,13,Muted,TextAlignmentOptions.TopLeft,false);
                 row.mvp=Rounded(row.root,"MVP",216,16,44,22,new Color(Gold.r,Gold.g,Gold.b,.2f),6);Text(row.mvp.rectTransform,"MVP",0,0,44,22,12,Gold,TextAlignmentOptions.Center);
                 row.cells=new TMP_Text[6];
@@ -606,7 +606,7 @@ namespace DodgeballPrototype
             var info=Card(p,"Info",60,120,440,730,PanelTone(),16,true);
             profileAvatar=Circle(info,"Avatar",26,26,72,Cyan);
             profileBigName=Text(info,"",116,34,220,36,28,Paper);profileBigName.richText=false;
-            profileBigName.textWrappingMode=TextWrappingModes.NoWrap;profileBigName.overflowMode=TextOverflowModes.Ellipsis;
+            OneLine(profileBigName);
             MakeButton(info,Loc.T("rename.edit"),340,36,76,32,Style.Secondary,OpenRename).GetComponentInChildren<TMP_Text>().fontSize=14;
             profileLevel=Text(info,"",116,72,300,22,14,Muted,TextAlignmentOptions.TopLeft,false);
             profileShield=Rounded(info,"Shield",26,130,80,90,Paper,18);
@@ -815,7 +815,7 @@ namespace DodgeballPrototype
             Rounded(board,"My team",0,0,5,80,Cyan,2);Rounded(board,"Rival team",555,0,5,80,Coral,2);
             myName=Text(board,"",24,12,190,28,20,Cyan);rivalName=Text(board,"",346,12,190,28,20,Coral,TextAlignmentOptions.TopRight);
             myName.richText=rivalName.richText=false;
-            foreach(var n in new[]{myName,rivalName}){n.enableAutoSizing=true;n.fontSizeMin=12;n.fontSizeMax=20;n.textWrappingMode=TextWrappingModes.NoWrap;n.overflowMode=TextOverflowModes.Ellipsis;}
+            foreach(var n in new[]{myName,rivalName}){n.enableAutoSizing=true;n.fontSizeMin=12;n.fontSizeMax=20;OneLine(n);}
             // Two hearts per player, one group per teammate.
             myLives=new Image[4];rivalLives=new Image[4];
             for(int k=0;k<2;k++)for(int i=0;i<2;i++)
@@ -1281,6 +1281,14 @@ namespace DodgeballPrototype
             var label=Node(parent,"Text",x,y,w,h).gameObject.AddComponent<TextMeshProUGUI>();
             label.font=heavy?bold:regular;label.text=text;label.fontSize=size;label.color=color;label.alignment=align;
             label.spriteAsset=UiIcons.Asset;label.raycastTarget=false;label.textWrappingMode=TextWrappingModes.Normal;label.overflowMode=TextOverflowModes.Overflow;return label;
+        }
+        // One line, cut with "…" when too long. Ellipsis drops the WHOLE line when the box is shorter than the line,
+        // and Korean (Malgun Gothic fallback) lines are about 1.33x the font size, so the box grows to fit them.
+        static void OneLine(TMP_Text label)
+        {
+            label.textWrappingMode=TextWrappingModes.NoWrap;label.overflowMode=TextOverflowModes.Ellipsis;
+            float size=label.enableAutoSizing?label.fontSizeMax:label.fontSize;
+            var rt=label.rectTransform;rt.sizeDelta=new Vector2(rt.sizeDelta.x,Mathf.Max(rt.sizeDelta.y,size*1.45f));
         }
         Button MakeButton(Transform parent,string caption,float x,float y,float w,float h,Style style,Action click)
         {
