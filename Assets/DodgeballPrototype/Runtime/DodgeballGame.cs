@@ -19,6 +19,9 @@ namespace DodgeballPrototype
         // Throw charge shown on the HUD: counted on this client from the mouse so the bar never lags the snapshots.
         public float ChargeShown {get;private set;}
         bool cancelHeld;int lastShockSeen=-1;
+        // Local player's ground speed (m/s), smoothed: drives the run bob, FOV kick and HUD speed lines.
+        public float LocalSpeed {get;private set;}
+        Vector3 lastFeet;float bobPhase,bobAmount,fovBoost;bool feetPrimed;
         public float StateAge {get;private set;}
         public string Status {get;private set;}="Same Wi-Fi / LAN: create a room, or join a nearby room.";
         public bool MenuOpen {get;private set;}=true;
@@ -321,8 +324,8 @@ namespace DodgeballPrototype
             }
             predicted.stunLeft=me.stunLeft;predicted.dashLeft=me.dashLeft;predicted.dashDirection=me.dashDirection;predicted.charging=me.charging;
             predicted.wallDashing=me.wallDashing;predicted.clingLeft=me.clingLeft;predicted.wallClings=me.wallClings;predicted.wallNormal=me.wallNormal;
-            predicted.knockLeft=me.knockLeft;predicted.knockVelocity=me.knockVelocity;
-            if(me.hp<oldHp)visualShake=.3f;oldHp=me.hp;lastRound=World.round;
+            predicted.knockLeft=me.knockLeft;predicted.knockVelocity=me.knockVelocity;predicted.dazeLeft=me.dazeLeft;
+            if(me.hp<oldHp)visualShake=.45f;oldHp=me.hp;lastRound=World.round;
             bool active=World.phase!="waiting";
             if(active&&!wasPlaying&&!smoke)SetMenu(false);
             if(!active&&!smoke)SetMenu(true);
@@ -371,7 +374,7 @@ namespace DodgeballPrototype
             var me=LocalPlayer;if(me==null)return;
             V3 move=new V3(pending.moveX,0,pending.moveZ);
             if(me.stunLeft>0)move=new V3();
-            V3 walk=move*GameSimulation.MoveSpeed(yaw,me.charging,move)*dt;
+            V3 walk=move*(GameSimulation.MoveSpeed(yaw,me.charging,move)*(me.dazeLeft>0?GameSimulation.DazeSpeed:1)*dt);
             bool jump=jumpPredictionQueued&&predicted.grounded&&me.stunLeft<=0;
             jumpPredictionQueued=false;
             if(jump){jumpAwaitingAck=true;jumpSequence=sequence+1;jumpStarted=Time.unscaledTime;}
@@ -396,9 +399,27 @@ namespace DodgeballPrototype
                 if(Physics.SphereCast(pivot,.2f,offset.normalized,out RaycastHit hit,distance,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore))
                     allowed=Mathf.Max(.35f,hit.distance-.15f);
                 Vector3 desired=pivot+offset.normalized*cameraFollow.ObstructionDistance(allowed,dt);
-                ViewCamera.transform.position=desired;
+                // Ground speed from the drawn feet, smoothed so prediction corrections do not flicker it.
+                Vector3 step=feet-lastFeet;step.y=0;float speedNow=feetPrimed&&dt>.0001f?step.magnitude/dt:0;lastFeet=feet;feetPrimed=true;
+                LocalSpeed=Mathf.Lerp(LocalSpeed,Mathf.Min(speedNow,25),1-Mathf.Exp(-10*dt));
+                // Run bob: small, smooth and only while running on the ground. No roll, so it stays easy on the stomach.
+                bool rolling=predicted.dashLeft>0||predicted.knockLeft>0;
+                float bobTarget=predicted.grounded&&!rolling?Mathf.Clamp01((LocalSpeed-1)/7):0;
+                bobAmount=Mathf.Lerp(bobAmount,bobTarget,1-Mathf.Exp(-8*dt));
+                bobPhase+=dt*Mathf.PI*2*1.3f*Mathf.Clamp(LocalSpeed/8,.5f,1.2f);
+                Vector3 bob=(Vector3.up*Mathf.Sin(bobPhase*2)*.028f+rotation*Vector3.right*Mathf.Sin(bobPhase)*.014f)*bobAmount;
+                // FOV opens a little above running speed: rolls, wall dashes and blasts feel faster.
+                fovBoost=Mathf.Lerp(fovBoost,6*Mathf.Clamp01((LocalSpeed-8.5f)/9),1-Mathf.Exp(-6*dt));
+                ViewCamera.fieldOfView=70+fovBoost;
+                ViewCamera.transform.position=desired+bob;
                 ViewCamera.transform.rotation=rotation;
-                if(visualShake>0){visualShake-=Time.deltaTime;ViewCamera.transform.position+=UnityEngine.Random.insideUnitSphere*visualShake*.15f;}
+                if(visualShake>0)
+                {
+                    // Smooth noise rather than a random jump every frame: a jolt, not a jitter.
+                    visualShake=Mathf.Max(0,visualShake-Time.deltaTime);float t=Time.time*28,k=visualShake*visualShake*1.6f;
+                    Vector3 jolt=new Vector3(Mathf.PerlinNoise(t,.3f)-.5f,Mathf.PerlinNoise(.7f,t)-.5f,0)*k;
+                    ViewCamera.transform.position+=rotation*jolt;
+                }
                 HasTarget=false;
                 foreach(var p in World.players)
                 {
@@ -411,6 +432,7 @@ namespace DodgeballPrototype
             }
             else
             {
+                ViewCamera.fieldOfView=70;fovBoost=0;feetPrimed=false;LocalSpeed=0;
                 float angle=Time.time*.045f;
                 ViewCamera.transform.position=new Vector3(Mathf.Sin(angle)*38,28,-Mathf.Cos(angle)*38);
                 ViewCamera.transform.LookAt(new Vector3(0,1,0));

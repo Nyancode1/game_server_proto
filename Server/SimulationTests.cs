@@ -106,6 +106,8 @@ internal static class SimulationTests
             CheckPunch();
             CheckGravityField();
             CheckPunchDirections();
+            CheckFieldCoyote();
+            CheckDaze();
             CheckHoldTime();
             CheckSmoothLock();
             CheckDesignRules();
@@ -354,6 +356,42 @@ internal static class SimulationTests
             if(v.x< -1)left++;else if(v.x>1)right++;
         }
         Check(toward>3&&away>3&&left>3&&right>3,"A punched ball pops out in random directions (toward="+toward+" away="+away+" left="+left+" right="+right+")");
+    }
+    static void CheckFieldCoyote()
+    {
+        // Rival 4 m away throws; Q lands 'ticks' later. Within 0.1 s it still counts as stealing a held ball.
+        foreach(var (ticks,steals) in new[]{(0,true),(3,true),(5,true),(6,false),(15,false)})
+        {
+            var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(11,0,-8);b.position=new V3(11,0,-4);
+            g.State.ball=new BallState{mode="held",owner=2,holdLeft=5};
+            g.Submit(2,new InputCommand{sequence=1,yaw=90,throwBall=true});g.Step();
+            for(int i=0;i<ticks;i++)g.Step();
+            g.Submit(1,new InputCommand{sequence=1,skill=true});g.Step();
+            bool stole=g.State.fieldStole&&g.State.ball.mode=="pulled";
+            Check(stole==steals&&g.State.fieldId==1,"Gravity field "+(steals?"still steals":"misses")+" a ball thrown "+(ticks/60f+1/60f).ToString("0.000")+" s earlier");
+        }
+        // A ball thrown from outside the radius is never pulled, however fresh.
+        var game=Ready();game.Player(1).position=new V3(11,0,-12);game.Player(2).position=new V3(11,0,0);
+        game.State.ball=new BallState{mode="held",owner=2,holdLeft=5};
+        game.Submit(2,new InputCommand{sequence=1,yaw=90,throwBall=true});game.Step();
+        game.Submit(1,new InputCommand{sequence=1,skill=true});game.Step();
+        Check(!game.State.fieldStole&&game.State.ball.mode=="flying","Coyote time still needs the thrower inside the field");
+    }
+    static void CheckDaze()
+    {
+        // Thrower far away (no shockwave), so only the daze affects movement.
+        var g=Ready();var a=g.Player(1);var b=g.Player(2);a.position=new V3(11,0,-16);b.position=new V3(11,0,-4);
+        g.State.ball=new BallState{mode="flying",thrower=1,position=new V3(11,1.05f,-5.5f),velocity=new V3(0,0,25)};
+        for(int i=0;i<6&&g.State.ball.mode=="flying";i++)g.Step();
+        Check(b.knockLeft==0&&b.hp==1&&b.dazeLeft>.6f&&b.stunLeft==0,"A hit dazes instead of freezing");
+        float before=b.position.x;
+        for(int i=0;i<12;i++){g.Submit(2,new InputCommand{sequence=1+i,yaw=90,moveX=1,dash=i==0});g.Step();}
+        float dazedMove=b.position.x-before;
+        Check(b.dashCount==0&&b.dashLeft==0,"No rolling while dazed");
+        Check(dazedMove>.6f&&dazedMove<GameSimulation.MoveSpeed(90,false,new V3(1,0,0))*12/60f*.6f,"Dazed players move at reduced speed ("+dazedMove.ToString("0.00")+" m in 0.2 s)");
+        for(int i=0;i<40;i++){g.Submit(2,new InputCommand{sequence=20+i,yaw=90});g.Step();}
+        g.Submit(2,new InputCommand{sequence=80,yaw=90,moveX=1,dash=true});g.Step();
+        Check(b.dazeLeft==0&&b.dashCount==1,"Rolling comes back when the daze ends");
     }
     static void CheckGravityField()
     {

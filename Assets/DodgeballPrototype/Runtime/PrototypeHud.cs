@@ -22,7 +22,7 @@ namespace DodgeballPrototype
             Paper=Hex("EAF2F8"),Muted=Hex("8A9BB0"),Dim=Hex("55657A"),Cyan=ArenaView.Cyan,Coral=ArenaView.Coral,
             Green=Hex("6FE6A0"),Purple=Hex("B79BFF"),Gold=Hex("FFBD4A"),Backdrop=Hex("05080D");
         static TMP_FontAsset bold,regular;
-        static Sprite roundSprite,circleSprite,ringSprite,thickRingSprite,fadeSprite;
+        static Sprite roundSprite,circleSprite,ringSprite,thickRingSprite,fadeSprite,vignetteSprite,speedSprite;
 
         DodgeballGame game;Canvas canvas;RectTransform rootRect,menuStage,hudStage,overlay;
         Page page=Page.Main,settingsReturn=Page.Main;int settingsTab,mainSelection,roomPage;bool renameOpen;float copiedTime=-10;
@@ -40,6 +40,7 @@ namespace DodgeballPrototype
         TMP_Text windowValue,resolutionValue,frameValue,languageValue;Image vsyncTrack;RectTransform vsyncKnob;
         // HUD
         TMP_Text myName,rivalName,score,round,bigText,subText,toast,delay,powerValue,holdLabel,ballHint,aimPower,heatLabel;
+        Image speedLines;float speedFlicker;
         Image[] myLives,rivalLives;Image hurtOverlay,powerFill,holdFill,aimRing,aimRingBack,heatDot;RectTransform meter,target,ballChip,heatBadge;
         int lastCancel,lastWallDash,lastHeat,lastShockToast=-1;
         Ability roll,catchBall,punch,field;
@@ -54,7 +55,7 @@ namespace DodgeballPrototype
         public void Initialize(DodgeballGame owner)
         {
             game=owner;
-            if(roundSprite==null){roundSprite=RoundedSprite();circleSprite=CircleSprite(false);ringSprite=CircleSprite(true);thickRingSprite=CircleSprite(true,16);fadeSprite=FadeSprite();}
+            if(roundSprite==null){roundSprite=RoundedSprite();circleSprite=CircleSprite(false);ringSprite=CircleSprite(true);thickRingSprite=CircleSprite(true,16);fadeSprite=FadeSprite();vignetteSprite=VignetteSprite();speedSprite=SpeedLineSprite();}
             if(bold==null)CreateFonts();
             if(!FindFirstObjectByType<EventSystem>())
             {var events=new GameObject("P90 Event System",typeof(EventSystem),typeof(InputSystemUIInputModule));events.GetComponent<InputSystemUIInputModule>().AssignDefaultActions();}
@@ -94,7 +95,10 @@ namespace DodgeballPrototype
             rootRect=(RectTransform)root.transform;
             BuildWorldMarkers();
             hudStage=Stage("HUD");BuildHud();
-            hurtOverlay=Stretch(root.transform,"Hit flash",new Color(1,.1f,.05f,0));
+            // Faint streaks at the screen edges at high speed, and a soft red edge glow when hit (centre stays clear).
+            speedLines=Stretch(root.transform,"Speed lines",new Color(1,1,1,0));speedLines.sprite=speedSprite;
+            speedLines.rectTransform.offsetMin=new Vector2(-260,-260);speedLines.rectTransform.offsetMax=new Vector2(260,260);
+            hurtOverlay=Stretch(root.transform,"Hit glow",new Color(1,.16f,.1f,0));hurtOverlay.sprite=vignetteSprite;
             menuStage=Stage("Menu");BuildMenu();
         }
         RectTransform Stage(string name)
@@ -510,7 +514,7 @@ namespace DodgeballPrototype
             var w=game.World;var me=game.LocalPlayer;
             bool show=!game.MenuOpen&&w!=null&&me!=null;
             hudStage.gameObject.SetActive(show);
-            if(!show){target.gameObject.SetActive(false);ballChip.gameObject.SetActive(false);SetCrosshair(false);hurtOverlay.color=Color.clear;countersPrimed=false;return;}
+            if(!show){target.gameObject.SetActive(false);ballChip.gameObject.SetActive(false);SetCrosshair(false);hurtOverlay.color=Color.clear;speedLines.color=Color.clear;countersPrimed=false;return;}
             SetCrosshair(true);
             PlayerState enemy=Array.Find(w.players,p=>p.id!=game.LocalId);
             Color mine=game.LocalId==1?Cyan:Coral,theirs=game.LocalId==1?Coral:Cyan;
@@ -564,8 +568,14 @@ namespace DodgeballPrototype
                 RectTransformUtility.ScreenPointToLocalPointInRectangle(rootRect,game.TargetScreen,null,out Vector2 point);
                 target.anchoredPosition=point;target.GetChild(0).localRotation=Quaternion.Euler(0,0,-Time.unscaledTime*40);
             }
-            if(me.hp<lastHp)hurt=.3f;lastHp=me.hp;hurt=Mathf.Max(0,hurt-Time.deltaTime);
-            hurtOverlay.color=new Color(1,.12f,.05f,hurt*.6f);
+            if(me.hp<lastHp)hurt=.7f;lastHp=me.hp;hurt=Mathf.Max(0,hurt-Time.deltaTime);
+            float glow=Mathf.Clamp01(hurt/.7f);
+            hurtOverlay.color=new Color(1,.16f,.1f,.5f*glow*glow+(me.dazeLeft>0?.08f:0));
+            // Speed lines: none while running (8 m/s), fading in for rolls, wall dashes and blasts.
+            float fast=Mathf.Clamp01((game.LocalSpeed-9)/8);
+            speedFlicker+=Time.deltaTime;
+            if(speedFlicker>.05f){speedFlicker=0;speedLines.rectTransform.localRotation=Quaternion.Euler(0,0,UnityEngine.Random.Range(0f,360f));}
+            speedLines.color=new Color(1,1,1,.22f*fast);
         }
         void SetCrosshair(bool on){var c=rootRect.Find("Crosshair");if(c)c.gameObject.SetActive(on);}
 
@@ -816,6 +826,40 @@ namespace DodgeballPrototype
             return Sprite.Create(tex,new UnityEngine.Rect(0,0,size,size),new Vector2(.5f,.5f),100);
         }
         // Left-to-right fade (opaque to clear), for the main-menu shade and the selected menu item.
+        // Clear centre, soft edges: alpha rises from 55% of the way out to the corners.
+        static Sprite VignetteSprite()
+        {
+            const int size=128;
+            var tex=new Texture2D(size,size,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
+            var pixels=new Color32[size*size];
+            for(int y=0;y<size;y++)for(int x=0;x<size;x++)
+            {
+                float u=(x+.5f)/size*2-1,v=(y+.5f)/size*2-1,r=Mathf.Sqrt(u*u+v*v)/1.414f;
+                float a=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.4f,1f,r));
+                pixels[y*size+x]=new Color32(255,255,255,(byte)(a*255));
+            }
+            tex.SetPixels32(pixels);tex.Apply();
+            return Sprite.Create(tex,new UnityEngine.Rect(0,0,size,size),new Vector2(.5f,.5f),100);
+        }
+        // Thin radial streaks that only exist near the edges; the HUD spins it a little to make them flicker.
+        static Sprite SpeedLineSprite()
+        {
+            const int size=256;var rng=new System.Random(7);
+            var widths=new float[96];for(int i=0;i<widths.Length;i++)widths[i]=rng.NextDouble()<.55?(float)(.15+rng.NextDouble()*.35):0;
+            var tex=new Texture2D(size,size,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
+            var pixels=new Color32[size*size];
+            for(int y=0;y<size;y++)for(int x=0;x<size;x++)
+            {
+                float u=(x+.5f)/size*2-1,v=(y+.5f)/size*2-1,r=Mathf.Sqrt(u*u+v*v);
+                float slot=(Mathf.Atan2(v,u)/(Mathf.PI*2)+.5f)*widths.Length;int i=(int)slot%widths.Length;
+                float across=Mathf.Abs(slot-Mathf.Floor(slot)-.5f)*2;   // 0 at the streak centre
+                float line=widths[i]>0?Mathf.Clamp01(1-across/widths[i]):0;
+                float a=line*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.62f,1f,r));
+                pixels[y*size+x]=new Color32(255,255,255,(byte)(a*255));
+            }
+            tex.SetPixels32(pixels);tex.Apply();
+            return Sprite.Create(tex,new UnityEngine.Rect(0,0,size,size),new Vector2(.5f,.5f),100);
+        }
         static Sprite FadeSprite()
         {
             const int size=128;

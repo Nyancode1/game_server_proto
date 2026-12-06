@@ -208,6 +208,9 @@ namespace DodgeballPrototype
         readonly Transform marker;readonly TMP_Text label;readonly Material suit;readonly Color teamColor;
         readonly P90AvatarAnimator animated;
         readonly RollVfx rollFx;
+        // Dazed after a hit: little stars circling above the head.
+        readonly Transform stars;readonly LineRenderer[] starLines=new LineRenderer[3];float starFade;
+        static Material starMaterial;
         public Transform BallGrip {get{return animated?animated.Grip:null;}}
         Vector3 previous;
         public PlayerAvatar(int id,Transform parent)
@@ -233,6 +236,17 @@ namespace DodgeballPrototype
             RightArm=ArenaView.Shape("Right glove",PrimitiveType.Capsule,Root.transform,new Vector3(.47f,1,.05f),new Vector3(.22f,.35f,.22f),dark,false).transform;
             }
             marker=ArenaView.Shape("State ring",PrimitiveType.Cylinder,Root.transform,new Vector3(0,.025f,0),new Vector3(1.15f,.012f,1.15f),suit,false).transform;
+            stars=new GameObject("Daze stars").transform;stars.SetParent(Root.transform,false);stars.localPosition=new Vector3(0,2.05f,0);
+            if(!starMaterial){var source=Resources.Load<Material>("P90Trail");starMaterial=source?new Material(source):ArenaView.Surface(new Color(1,.85f,.25f));}
+            for(int i=0;i<starLines.Length;i++)
+            {
+                var line=new GameObject("Star "+i).AddComponent<LineRenderer>();line.transform.SetParent(stars,false);
+                line.useWorldSpace=false;line.loop=true;line.positionCount=10;line.widthMultiplier=.028f;line.sharedMaterial=starMaterial;
+                line.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;line.receiveShadows=false;
+                for(int k=0;k<10;k++){float a=k*Mathf.PI/5+Mathf.PI/2,r=k%2==0?.11f:.045f;line.SetPosition(k,new Vector3(Mathf.Cos(a)*r,Mathf.Sin(a)*r,0));}
+                starLines[i]=line;
+            }
+            stars.gameObject.SetActive(false);
             var text=new GameObject("Player label");text.layer=2;text.transform.SetParent(Root.transform,false);text.transform.localPosition=new Vector3(0,2.25f,0);
             label=text.AddComponent<TextMeshPro>();label.font=Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
             label.fontSize=2.5f;label.alignment=TextAlignmentOptions.Center;label.rectTransform.sizeDelta=new Vector2(4,1);label.color=teamColor;
@@ -254,6 +268,21 @@ namespace DodgeballPrototype
             RightArm.localRotation=Quaternion.Euler(p.catchLeft>0?-75:reach>0?Mathf.Lerp(-135,35,reach):p.charging?-120:-swing,0,p.catchLeft>0?25:-8);
             RightArm.localPosition=new Vector3(.47f,1+reach*.2f,p.charging?-.15f:.05f+reach*.55f);
             Body.localRotation=Quaternion.Euler(p.dashLeft>0?18:0,0,0);
+            }
+            starFade=Mathf.MoveTowards(starFade,p.dazeLeft>0?1:0,dt*(p.dazeLeft>0?8:4));
+            stars.gameObject.SetActive(starFade>0);
+            if(starFade>0)
+            {
+                float spin=Time.time*300;
+                for(int i=0;i<starLines.Length;i++)
+                {
+                    float a=(spin+i*120)*Mathf.Deg2Rad;var t=starLines[i].transform;
+                    t.localPosition=new Vector3(Mathf.Cos(a)*.32f,Mathf.Sin(a*2)*.04f,Mathf.Sin(a)*.32f);
+                    if(camera)t.rotation=camera.transform.rotation*Quaternion.Euler(0,0,Time.time*200+i*40);
+                    t.localScale=Vector3.one*starFade;
+                    Color c=Color.Lerp(new Color(1,.85f,.25f),Color.white,(Mathf.Sin(Time.time*12+i*2)+1)*.25f);
+                    starLines[i].startColor=starLines[i].endColor=new Color(c.r,c.g,c.b,starFade);
+                }
             }
             suit.color=p.stunLeft>0?Color.Lerp(teamColor,Color.white,.5f):teamColor;
             marker.localScale=new Vector3(p.catchLeft>0?1.8f:1.15f,.012f,p.catchLeft>0?1.8f:1.15f);

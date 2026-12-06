@@ -14,6 +14,11 @@ namespace DodgeballPrototype
         // Gravity field (Q): steals a ball held by a rival inside the radius, or pulls a loose ball, toward the spot the
         // caster stood on when casting. It drops there as a loose ball: stay put to grab it, or race the rival for it.
         public const float FieldRadius = 7f, FieldCooldownSeconds = 10f, PullSpeed = 24f;
+        // Coyote time: the field is a punish for a rival who holds the ball too long close by. If they let go a
+        // moment before Q lands (network delay, same instant), a ball thrown this recently still counts as held.
+        public const float FieldCoyoteSeconds = .1f;
+        // Getting hit dazes briefly: you can still move, but slower, and you cannot roll.
+        public const float DazeSeconds = .7f, DazeSpeed = .5f;
         public const float DodgeSeconds = .4f, DodgeSpeed = 16f, DodgeCooldownSeconds = 1.3f, BallRespawnSeconds = 2f;
         // Catch cone: 65 degrees either side of the camera aim (was 45).
         public const float CatchSeconds = .28f, CatchCosine = .4226183f;
@@ -167,7 +172,7 @@ namespace DodgeballPrototype
         {
             p.yaw=input.yaw;p.pitch=input.pitch;
             p.dashCooldown=Math.Max(0,p.dashCooldown-dt);p.catchCooldown=Math.Max(0,p.catchCooldown-dt);
-            p.stunLeft=Math.Max(0,p.stunLeft-dt);p.fakeLeft=Math.Max(0,p.fakeLeft-dt);
+            p.stunLeft=Math.Max(0,p.stunLeft-dt);p.fakeLeft=Math.Max(0,p.fakeLeft-dt);p.dazeLeft=Math.Max(0,p.dazeLeft-dt);
             p.throwLeft=Math.Max(0,p.throwLeft-dt);
             p.bonusLeft=Math.Max(0,p.bonusLeft-dt);p.invulnerableLeft=Math.Max(0,p.invulnerableLeft-dt);
             p.punchLeft=Math.Max(0,p.punchLeft-dt);p.punchCooldown=Math.Max(0,p.punchCooldown-dt);
@@ -182,12 +187,12 @@ namespace DodgeballPrototype
             if(!canAct)p.clingLeft=0;   // a hit or a punch knocks the player off the wall
             bool wallLaunch=canAct&&p.clingLeft>0&&(input.dash||input.jump);
             if(wallLaunch)WallDash(p);
-            else if(canAct && input.dash && p.dashCooldown<=0 && p.clingLeft<=0)
+            else if(canAct && input.dash && p.dashCooldown<=0 && p.clingLeft<=0 && p.dazeLeft<=0)
             {
                 p.dashDirection=move.Length>.1f?move.Normalized:V3.Forward(p.yaw);p.dashCount++;p.wallDashing=false;
                 p.dashLeft=DodgeSeconds;p.dashCooldown=DodgeCooldownSeconds;
             }
-            V3 walk=canAct?move*MoveSpeed(p.yaw,p.charging,move)*dt:new V3();
+            V3 walk=canAct?move*(MoveSpeed(p.yaw,p.charging,move)*(p.dazeLeft>0?DazeSpeed:1)*dt):new V3();
             Locomote(p,walk,dt,canAct&&input.jump&&!wallLaunch);
             if(!canAct) {p.charging=false;p.charge=0;return;}
             BallState b=State.ball;
@@ -278,7 +283,9 @@ namespace DodgeballPrototype
         {
             p.skillCooldown=FieldCooldownSeconds;p.skillCount++;
             State.fieldId++;State.fieldOwner=p.id;State.fieldPosition=p.position;State.fieldTime=State.time;State.fieldStole=false;
-            BallState b=State.ball;PlayerState holder=b.mode=="held"?Player(b.owner):null;
+            BallState b=State.ball;
+            bool justThrown=b.mode=="flying"&&b.thrower!=0&&b.thrower!=p.id&&b.flightTime<=FieldCoyoteSeconds+.0001f;
+            PlayerState holder=b.mode=="held"?Player(b.owner):justThrown?Player(b.thrower):null;
             bool inRange=holder!=null&&holder.id!=p.id?Flat(holder.position-p.position)<=FieldRadius&&Math.Abs(holder.position.y-p.position.y)<3:
                 (b.mode=="ground"||b.mode=="falling")&&Flat(b.position-p.position)<=FieldRadius;
             if(!inRange){Say(p.name+" / GRAVITY FIELD");return;}
@@ -533,7 +540,8 @@ namespace DodgeballPrototype
         }
         void Damage(PlayerState p,string reason)
         {
-            p.hp=Math.Max(0,p.hp-1);p.invulnerableLeft=1.5f;p.stunLeft=.35f;p.catchLeft=0;p.catchArmed=false;p.clingLeft=0;
+            // No full stun on a hit: a short daze instead (slower, no roll), so the player can still scramble.
+            p.hp=Math.Max(0,p.hp-1);p.invulnerableLeft=1.5f;p.dazeLeft=DazeSeconds;p.catchLeft=0;p.catchArmed=false;p.clingLeft=0;
             State.rally=State.rallyThrower=0;
             Say(p.name+" / "+reason);
             if(p.hp==0)
@@ -553,7 +561,7 @@ namespace DodgeballPrototype
                 p.yaw=p.id==1?0:180;p.pitch=0;p.dashLeft=p.dashCooldown=p.catchLeft=p.catchCooldown=p.stunLeft=0;
                 p.charge=p.bonusLeft=p.fakeLeft=p.invulnerableLeft=p.throwLeft=0;p.charging=p.catchArmed=false;
                 p.punchLeft=p.punchCooldown=p.skillCooldown=0;
-                p.clingLeft=0;p.wallClings=0;p.wallDashing=p.throwCancelled=false;p.knockLeft=0;p.knockVelocity=new V3();
+                p.clingLeft=0;p.wallClings=0;p.wallDashing=p.throwCancelled=false;p.knockLeft=0;p.knockVelocity=new V3();p.dazeLeft=0;
                 inputs[p.id]=new InputCommand{yaw=p.yaw,sequence=p.ack};
             }
             State.rally=State.rallyThrower=0;

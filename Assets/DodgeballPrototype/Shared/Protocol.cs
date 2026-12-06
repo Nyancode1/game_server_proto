@@ -57,6 +57,8 @@ namespace DodgeballPrototype
         public bool wallDashing, throwCancelled;
         // Knockback from a shockwave: horizontal velocity that fades out over knockLeft seconds.
         public float knockLeft;
+        // Daze after a hit: movement at DazeSpeed and no rolling until it runs out.
+        public float dazeLeft;
         public V3 knockVelocity;
         public bool grounded = true, charging, catchArmed;
         public double echoedTime;

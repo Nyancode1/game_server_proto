@@ -15,6 +15,7 @@ namespace DodgeballPrototype
         int lastThrow,lastDash,lastCatch,lastCatchSuccess,lastFeint,lastPunch;
         float aimYaw,aimPitch,upperWeight,rollYaw,rollElapsed,throwElapsed=10,catchElapsed=10,punchElapsed=10;
         const float CatchMotionSeconds=.57f;
+        float daze;
         void Awake()
         {
             Animator=GetComponent<Animator>();Animator.applyRootMotion=false;Animator.cullingMode=AnimatorCullingMode.AlwaysAnimate;
@@ -105,6 +106,7 @@ namespace DodgeballPrototype
             // During a roll, only the arms reach out. Hips, spine and head retain the full somersault.
             Animator.SetFloat("CatchTime",Mathf.Clamp01(catchElapsed/CatchMotionSeconds));
             Animator.SetLayerWeight(2,Mathf.MoveTowards(Animator.GetLayerWeight(2),IsRolling&&catching?1:0,dt*22));
+            daze=Mathf.MoveTowards(daze,player.dazeLeft>0?1:0,dt*(player.dazeLeft>0?10:3));
             aimPitch=Mathf.Lerp(aimPitch,player.pitch*(holding||releasing?.75f:.25f),1-Mathf.Exp(-14*dt));
         }
         public void ApplyAimPose()
@@ -113,6 +115,13 @@ namespace DodgeballPrototype
             if(spine)spine.rotation=Quaternion.AngleAxis(UpperTwist*.45f,Vector3.up)*spine.rotation;
             if(chest)chest.rotation=Quaternion.AngleAxis(UpperTwist*.55f,Vector3.up)*chest.rotation;
             if(spine)spine.rotation=Quaternion.AngleAxis(aimPitch,Quaternion.Euler(0,aimYaw,0)*Vector3.right)*spine.rotation;
+            // Dazed: the upper body sways in a slow circle and slumps forward a little.
+            if(daze>.001f&&spine&&chest)
+            {
+                float t=Time.time*7;
+                spine.rotation=Quaternion.AngleAxis(Mathf.Sin(t)*13*daze,transform.forward)*Quaternion.AngleAxis((8+Mathf.Cos(t)*6)*daze,transform.right)*spine.rotation;
+                chest.rotation=Quaternion.AngleAxis(Mathf.Sin(t-.8f)*9*daze,transform.forward)*chest.rotation;
+            }
         }
         void LateUpdate(){ApplyAimPose();}
     }
